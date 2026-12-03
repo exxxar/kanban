@@ -186,7 +186,7 @@ export default {
     height: 100%;
     min-height: 60vh;
     max-height: calc(100vh - 120px); /* Страховка от выхода за пределы экрана */
-    overflow: hidden;
+    overflow: auto;
 }
 
 /* === ПАНЕЛЬ УПРАВЛЕНИЯ === */
