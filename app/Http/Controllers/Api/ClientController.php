@@ -12,21 +12,22 @@ class ClientController extends Controller
 
     public function getTasks(int $clientId)
     {
-        $client = \App\Models\Client::findOrFail($clientId);
+        // 1. Получаем клиента и его основную задачу (чтобы узнать board_id)
+        $client = \App\Models\Client::with('task')->findOrFail($clientId);
+        $boardId = $client->task ? $client->task->board_id : null;
 
-        // 1. ПРЯМОЙ ПОИСК: Ищем задачи, где явно указан client_id (новый, правильный способ)
+        // 2. ПЕРВИЧНЫЙ ПОИСК: Ищем по прямому client_id (для всех НОВЫХ задач, созданных после миграции)
         $tasks = \App\Models\Task::where('client_id', $client->id)
             ->with(['column', 'tags', 'client'])
             ->withCount('comments')
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // 2. ФОЛЛБЭК: Если прямых совпадений нет, ищем по совпадению телефона/компании на той же доске
-        // (Это нужно, чтобы подтянуть старые задачи, созданные до добавления client_id)
-        if ($tasks->isEmpty() && $client->task && $client->task->board_id) {
-            $boardId = $client->task->board_id;
-
-            $fallbackTasks = \App\Models\Task::where('board_id', $boardId)
+        // 3. ФОЛЛБЭК (Страховка): Если прямых совпадений нет, ищем задачи на этой же доске,
+        // где в связанном клиенте совпадает телефон или название компании.
+        // Это найдет старые задачи, созданные до добавления client_id.
+        if ($tasks->isEmpty() && $boardId) {
+            $tasks = \App\Models\Task::where('board_id', $boardId)
                 ->whereHas('client', function ($query) use ($client) {
                     $query->where(function ($q) use ($client) {
                         if (!empty($client->phone)) {
@@ -35,6 +36,7 @@ class ClientController extends Controller
                         if (!empty($client->company_name)) {
                             $q->orWhere('company_name', $client->company_name);
                         }
+                        // Гарантируем, что найдем хотя бы саму карточку клиента
                         $q->orWhere('id', $client->id);
                     });
                 })
@@ -42,8 +44,14 @@ class ClientController extends Controller
                 ->withCount('comments')
                 ->orderBy('created_at', 'desc')
                 ->get();
+        }
 
-            $tasks = $fallbackTasks;
+        // 4. ПОСЛЕДНИЙ ШАНС: Если ничего не нашли, но есть прямая привязка task_id в таблице clients
+        if ($tasks->isEmpty() && $client->task_id) {
+            $tasks = \App\Models\Task::where('id', $client->task_id)
+                ->with(['column', 'tags', 'client'])
+                ->withCount('comments')
+                ->get();
         }
 
         return response()->json([
