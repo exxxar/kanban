@@ -421,13 +421,24 @@ export default {
 
                 // Клиент определяется по связанной записи clients, а не по tasks.type:
                 // в базе встречаются клиентские карточки с type = 0.
-                this.clientDirectoryTasks = all
-                    .filter(task => task?.client && typeof task.client === 'object')
-                    .map(task => ({
-                        ...task,
-                        column_id: task.column_id ?? task.column?.id ?? null,
-                        column_title: task.column_title || task.column?.title || this.columnTitle(task.column_id)
-                    }))
+                // В каталоге показываем одного клиента один раз, хотя у него может быть много задач.
+                const byClient = new Map()
+                all
+                    .filter(task => task?.client && typeof task.client === 'object' && task.client.id)
+                    .forEach(task => {
+                        const normalized = {
+                            ...task,
+                            column_id: task.column_id ?? task.column?.id ?? null,
+                            column_title: task.column_title || task.column?.title || this.columnTitle(task.column_id)
+                        }
+                        const clientKey = String(task.client.id)
+                        const previous = byClient.get(clientKey)
+                        // Сохраняем наиболее свежую задачу как представителя клиента в каталоге.
+                        if (!previous || new Date(normalized.updated_at || normalized.created_at || 0) >= new Date(previous.updated_at || previous.created_at || 0)) {
+                            byClient.set(clientKey, normalized)
+                        }
+                    })
+                this.clientDirectoryTasks = [...byClient.values()]
                 this.clientDirectoryLoaded = true
             } catch (error) {
                 console.error('Не удалось загрузить каталог клиентов', error)
@@ -438,15 +449,16 @@ export default {
         },
 
         upsertClientDirectoryTask(task) {
-            // Не проверяем task.type: наличие связи client — достоверный признак клиента.
-            if (!task?.id || !task.client || typeof task.client !== 'object') return
+            // В каталоге одна запись на клиента, а не одна запись на каждую его задачу.
+            if (!task?.id || !task.client || typeof task.client !== 'object' || !task.client.id) return
             const normalized = {
                 ...task,
                 column_id: task.column_id ?? task.column?.id ?? null,
                 column_title: task.column_title || task.column?.title || this.columnTitle(task.column_id)
             }
-            const index = this.clientDirectoryTasks.findIndex(item => String(item.id) === String(normalized.id))
-            if (index >= 0) this.clientDirectoryTasks.splice(index, 1, normalized)
+            const clientId = String(normalized.client.id)
+            const existingIndex = this.clientDirectoryTasks.findIndex(item => String(item.client?.id) === clientId)
+            if (existingIndex >= 0) this.clientDirectoryTasks.splice(existingIndex, 1, normalized)
             else this.clientDirectoryTasks.unshift(normalized)
         },
         normalizeTaskResponse(payload) {

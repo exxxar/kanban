@@ -46,9 +46,9 @@ class Task extends Model
         return $this->belongsTo(Board::class);
     }
 
-    public function client()
+    public function client(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
-        return $this->hasOne(Client::class);
+        return $this->belongsTo(\App\Models\Client::class, 'client_id');
     }
 
 

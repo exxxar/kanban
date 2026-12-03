@@ -14,28 +14,20 @@ class ClientController extends Controller
     {
         $client = \App\Models\Client::findOrFail($clientId);
 
-        // Находим board_id через основную задачу клиента
-        $boardId = $client->task ? $client->task->board_id : null;
-
-        // Ищем все задачи на этой доске, которые связаны с этим клиентом
-        // (либо через client_id в задаче, либо через hasOne связь)
-        $tasks = \App\Models\Task::where('board_id', $boardId)
-            ->where(function ($query) use ($clientId) {
-                $query->where('client_id', $clientId)
-                    ->orWhereHas('client', function ($q) use ($clientId) {
-                        $q->where('id', $clientId);
-                    });
-            })
+        $tasks = \App\Models\Task::query()
+            ->where('client_id', $client->id)
             ->with(['column', 'tags', 'client'])
             ->withCount('comments')
-            ->orderBy('created_at', 'desc')
+            ->orderByDesc('created_at')
             ->get();
 
         return response()->json([
             'success' => true,
+            'client' => $client,
             'tasks' => $tasks,
         ]);
     }
+
 
     public function show(int $taskId)
     {

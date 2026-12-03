@@ -55,15 +55,11 @@ class Client extends Model
         'act_status' => 'Статус акта выполненных работ',
     ];
 
-    public function task(): BelongsTo
+    public function tasks(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
-        return $this->belongsTo(Task::class); // Старая связь (одна основная задача)
+        return $this->hasMany(\App\Models\Task::class, 'client_id');
     }
 
-    public function tasks(): HasMany
-    {
-        return $this->hasMany(Task::class); // Новая связь (все задачи клиента)
-    }
 
     public function activities(): HasMany
     {

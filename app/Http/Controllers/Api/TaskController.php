@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Board;
+use App\Models\Client;
 use App\Models\Column;
 use App\Models\Task;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class TaskController extends Controller
 {
@@ -14,7 +17,7 @@ class TaskController extends Controller
     {
         $tasks = Task::with(['tags', 'client', 'comments', 'messages'])
             ->withCount('comments')
-            ->orderBy('created_at', 'desc')
+            ->orderByDesc('created_at')
             ->paginate(50);
 
         return response()->json([
@@ -48,7 +51,7 @@ class TaskController extends Controller
     public function indexByColumn(Request $request, int $columnId)
     {
         $tasks = Task::where('column_id', $columnId)
-            ->with(['tags', 'client', 'comments',  'messages'])
+            ->with(['tags', 'client', 'comments', 'messages'])
             ->withCount('comments')
             ->orderBy('position')
             ->get();
@@ -64,38 +67,67 @@ class TaskController extends Controller
         $board = Board::where('uuid', $boardUuid)->firstOrFail();
 
         $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'column_id' => 'required|integer|exists:columns,id',
-            'type' => 'sometimes|integer',
-            'priority' => 'sometimes|string',
-            'description' => 'nullable|string',
-            'due_date' => 'nullable|date',
-            'labels' => 'sometimes|array',
-            'subtasks' => 'sometimes|array',
-            'tag_ids' => 'sometimes|array',
-            'client' => 'sometimes|array', // <-- ВАЖНО: принимаем данные клиента
+            'title' => ['required', 'string', 'max:255'],
+            'column_id' => ['required', 'integer', 'exists:columns,id'],
+            'type' => ['sometimes', 'integer'],
+            'priority' => ['sometimes', 'string', 'in:low,medium,high'],
+            'description' => ['nullable', 'string'],
+            'due_date' => ['nullable', 'date'],
+            'labels' => ['sometimes', 'array'],
+            'subtasks' => ['sometimes', 'array'],
+            'custom_data' => ['sometimes', 'array'],
+            'tag_ids' => ['sometimes', 'array'],
+            'tag_ids.*' => ['integer', 'exists:tags,id'],
+            'client_id' => ['nullable', 'integer', 'exists:clients,id'],
+            'client' => ['sometimes', 'array'],
         ]);
 
-        $task = Task::create([
-            'board_id' => $board->id,
-            'column_id' => $validated['column_id'],
-            'title' => $validated['title'],
-            'type' => $validated['type'] ?? 0,
-            'priority' => $validated['priority'] ?? 'low',
-            'description' => $validated['description'] ?? '',
-            'due_date' => $validated['due_date'] ?? null,
-            'labels' => $validated['labels'] ?? [],
-            'subtasks' => $validated['subtasks'] ?? [],
-        ]);
+        // A task must be placed in a column belonging to the selected board.
+        $column = Column::where('id', $validated['column_id'])
+            ->where('board_id', $board->id)
+            ->firstOrFail();
 
-        // Если это клиент (type=2) и переданы данные клиента, создаем связанную запись
-        if (isset($validated['client']) && $task->type == 2) {
-            $task->client()->create($validated['client']);
-        }
+        $task = DB::transaction(function () use ($validated, $board, $column) {
+            $client = null;
 
-        if (isset($validated['tag_ids'])) {
-            $task->tags()->sync($validated['tag_ids']);
-        }
+            if (!empty($validated['client_id'])) {
+                $client = Client::findOrFail($validated['client_id']);
+
+                if (!empty($validated['client'])) {
+                    $client->fill($this->filterClientAttributes($validated['client'], $client));
+                    $client->save();
+                }
+            } elseif (!empty($validated['client'])) {
+                $client = new Client();
+                $client->fill($this->filterClientAttributes($validated['client'], $client));
+                $client->save();
+            }
+
+            $task = new Task();
+            $task->board_id = $board->id;
+            $task->column_id = $column->id;
+            $task->title = $validated['title'];
+            $task->type = $validated['type'] ?? (!empty($client) ? 2 : 0);
+            $task->priority = $validated['priority'] ?? 'low';
+            $task->description = $validated['description'] ?? '';
+            $task->due_date = $validated['due_date'] ?? null;
+            $task->labels = $validated['labels'] ?? [];
+            $task->subtasks = $validated['subtasks'] ?? [];
+
+            if (array_key_exists('custom_data', $validated)) {
+                $task->custom_data = $validated['custom_data'];
+            }
+
+            // Relationship direction: Client hasMany Tasks; Task belongsTo Client.
+            $task->client_id = $client?->id;
+            $task->save();
+
+            if (isset($validated['tag_ids'])) {
+                $task->tags()->sync($validated['tag_ids']);
+            }
+
+            return $task;
+        });
 
         return response()->json([
             'success' => true,
@@ -105,31 +137,66 @@ class TaskController extends Controller
 
     public function update(Request $request, int $taskId)
     {
-        $task = Task::findOrFail($taskId);
+        $task = Task::with('client')->findOrFail($taskId);
 
         $validated = $request->validate([
-            'title' => 'sometimes|string|max:255',
-            'description' => 'nullable|string',
-            'priority' => 'sometimes|in:low,medium,high',
-            'due_date' => 'nullable|date',
-            'column_id' => 'sometimes|nullable|integer|exists:columns,id',
-            'labels' => 'sometimes|array',
-            'tag_ids' => 'sometimes|array',
-            'subtasks' => 'sometimes|array',
-            'custom_data' => 'sometimes|array',
-            'client' => 'sometimes|array', // <-- ВАЖНО: принимаем обновленные данные клиента
+            'title' => ['sometimes', 'string', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string'],
+            'priority' => ['sometimes', 'in:low,medium,high'],
+            'due_date' => ['sometimes', 'nullable', 'date'],
+            'column_id' => ['sometimes', 'nullable', 'integer', 'exists:columns,id'],
+            'labels' => ['sometimes', 'array'],
+            'tag_ids' => ['sometimes', 'array'],
+            'tag_ids.*' => ['integer', 'exists:tags,id'],
+            'subtasks' => ['sometimes', 'array'],
+            'custom_data' => ['sometimes', 'array'],
+            'client_id' => ['sometimes', 'nullable', 'integer', 'exists:clients,id'],
+            'client' => ['sometimes', 'array'],
         ]);
 
-        $task->update($validated);
+        DB::transaction(function () use ($task, $validated) {
+            // Do not pass nested client data into Task::update().
+            $taskAttributes = collect($validated)->except([
+                'client',
+                'client_id',
+                'tag_ids',
+            ])->all();
 
-        // Если переданы данные клиента и у задачи уже есть клиент, обновляем его
-        if (isset($validated['client']) && $task->client) {
-            $task->client->update($validated['client']);
-        }
+            if (array_key_exists('column_id', $taskAttributes) && $taskAttributes['column_id'] !== null) {
+                $column = Column::where('id', $taskAttributes['column_id'])
+                    ->where('board_id', $task->board_id)
+                    ->firstOrFail();
+            }
 
-        if (isset($validated['tag_ids'])) {
-            $task->tags()->sync($validated['tag_ids']);
-        }
+            if (!empty($taskAttributes)) {
+                $task->update($taskAttributes);
+            }
+
+            if (array_key_exists('client_id', $validated)) {
+                // Explicit client_id: attach an existing client or detach when null.
+                $task->client_id = $validated['client_id'];
+            }
+
+            if (array_key_exists('client', $validated)) {
+                $client = $task->client;
+
+                if (!$client && !empty($validated['client'])) {
+                    $client = new Client();
+                }
+
+                if ($client) {
+                    $client->fill($this->filterClientAttributes($validated['client'], $client));
+                    $client->save();
+                    $task->client_id = $client->id;
+                }
+            }
+
+            $task->save();
+
+            if (isset($validated['tag_ids'])) {
+                $task->tags()->sync($validated['tag_ids']);
+            }
+        });
 
         return response()->json([
             'success' => true,
@@ -137,10 +204,9 @@ class TaskController extends Controller
         ]);
     }
 
-
     public function show(int $taskId)
     {
-        $task = Task::with(['tags', 'client', 'comments','messages'])
+        $task = Task::with(['tags', 'client', 'comments', 'messages'])
             ->withCount('comments')
             ->findOrFail($taskId);
 
@@ -152,12 +218,16 @@ class TaskController extends Controller
 
     public function destroy(int $taskId)
     {
-        $task = Task::findOrFail($taskId);
-        $task->comments()->delete();
-        $task->messages()->delete();
-        $task->client()?->delete();
-        $task->tags()->detach();
-        $task->delete();
+        DB::transaction(function () use ($taskId) {
+            $task = Task::findOrFail($taskId);
+
+            $task->comments()->delete();
+            $task->messages()->delete();
+            $task->tags()->detach();
+
+            // Do not delete the Client: other tasks may belong to the same client.
+            $task->delete();
+        });
 
         return response()->json([
             'success' => true,
@@ -167,19 +237,20 @@ class TaskController extends Controller
 
     public function duplicate(int $taskId)
     {
-        $task = Task::with(['tags', 'client'])->findOrFail($taskId);
+        $newTask = DB::transaction(function () use ($taskId) {
+            $task = Task::with('tags')->findOrFail($taskId);
 
-        $newTask = $task->replicate();
-        $newTask->title = $task->title . ' (копия)';
-        $newTask->save();
+            $newTask = $task->replicate();
+            $newTask->title = $task->title . ' (копия)';
+            $newTask->position = (Task::where('column_id', $task->column_id)->max('position') ?? -1) + 1;
 
-        if ($task->client) {
-            $newClient = $task->client->replicate();
-            $newClient->task_id = $newTask->id;
-            $newClient->save();
-        }
+            // replicate() preserves client_id, so the copy belongs to the same client.
+            $newTask->save();
 
-        $newTask->tags()->attach($task->tags->pluck('id'));
+            $newTask->tags()->sync($task->tags->pluck('id')->all());
+
+            return $newTask;
+        });
 
         return response()->json([
             'success' => true,
@@ -201,12 +272,18 @@ class TaskController extends Controller
     public function move(Request $request)
     {
         $validated = $request->validate([
-            'task_id' => 'required|integer|exists:tasks,id',
-            'column_id' => 'required|integer|exists:columns,id',
+            'task_id' => ['required', 'integer', 'exists:tasks,id'],
+            'column_id' => ['required', 'integer', 'exists:columns,id'],
         ]);
 
         $task = Task::findOrFail($validated['task_id']);
         $targetColumn = Column::findOrFail($validated['column_id']);
+
+        if ((int) $targetColumn->board_id !== (int) $task->board_id) {
+            throw ValidationException::withMessages([
+                'column_id' => ['The target column must belong to the task board.'],
+            ]);
+        }
 
         $maxPosition = $targetColumn->tasks()->max('position') ?? -1;
 
@@ -217,26 +294,47 @@ class TaskController extends Controller
 
         return response()->json([
             'success' => true,
-            'task' => $task->fresh(),
+            'task' => $task->fresh()->load(['client', 'tags']),
         ]);
     }
 
     public function reorder(Request $request, int $columnId)
     {
         $validated = $request->validate([
-            'order' => 'required|array',
-            'order.*' => 'integer|exists:tasks,id',
+            'order' => ['required', 'array'],
+            'order.*' => ['integer', 'exists:tasks,id'],
         ]);
 
-        foreach ($validated['order'] as $index => $taskId) {
-            Task::where('id', $taskId)
-                ->where('column_id', $columnId)
-                ->update(['position' => $index]);
-        }
+        $column = Column::findOrFail($columnId);
+
+        DB::transaction(function () use ($validated, $columnId, $column) {
+            foreach ($validated['order'] as $index => $taskId) {
+                Task::where('id', $taskId)
+                    ->where('column_id', $columnId)
+                    ->where('board_id', $column->board_id)
+                    ->update(['position' => $index]);
+            }
+        });
 
         return response()->json([
             'success' => true,
             'message' => 'Tasks reordered',
         ]);
+    }
+
+    /**
+     * Only accept fields declared as fillable on Client.
+     * Legacy task_id must never be written: the FK lives in tasks.client_id.
+     */
+    private function filterClientAttributes(array $attributes, Client $client): array
+    {
+        $fillable = array_diff($client->getFillable(), [
+            'id',
+            'task_id',
+            'created_at',
+            'updated_at',
+        ]);
+
+        return array_intersect_key($attributes, array_flip($fillable));
     }
 }
