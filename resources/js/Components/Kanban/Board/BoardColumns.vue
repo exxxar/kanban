@@ -35,7 +35,7 @@
     <!-- === ДЕСКТОПНАЯ ДОСКА С ВЕРХНИМИ ВКЛАДКАМИ === -->
     <div v-if="activeView === 'tasks'" class="board-wrapper d-none d-md-block">
 
-        <!-- Верхняя панель вкладок (скроллится независимо) -->
+        <!-- Верхняя панель вкладок -->
         <div class="board-tabs-wrapper" ref="tabsWrapper">
             <div class="board-tabs">
                 <button
@@ -51,10 +51,9 @@
             </div>
         </div>
 
-        <!-- Основная доска (нижний скроллбар скрыт) -->
+        <!-- Основная доска -->
         <div class="board-centered" ref="mainBoard">
-            <TransitionGroup name="board-columns" tag="div" class="kanban-board">
-                <!-- Обертка нужна для корректной работы flex и поиска элемента для скролла -->
+            <div class="kanban-board">
                 <div
                     v-for="column in columns"
                     :key="column.id"
@@ -71,7 +70,7 @@
                         @edit-client="forwardEditClient"
                     />
                 </div>
-            </TransitionGroup>
+            </div>
         </div>
     </div>
 </template>
@@ -94,19 +93,15 @@ export default {
             this.$emit('update:activeColumn', column.id);
         },
 
-        // Плавный скролл доски к выбранной колонке
         scrollToColumn(columnId) {
-            // 1. Обновляем активную вкладку
             this.$emit('update:activeColumn', columnId);
 
-            // 2. Находим обертку нужной колонки в DOM
             const targetElement = this.$refs.mainBoard?.querySelector(`[data-column-id="${columnId}"]`);
 
             if (targetElement) {
-                // 3. Плавно скроллим основную доску так, чтобы колонка оказалась по центру (или в начале)
                 targetElement.scrollIntoView({
                     behavior: 'smooth',
-                    inline: 'center', // 'start' если хотите прижимать к левому краю
+                    inline: 'center',
                     block: 'nearest'
                 });
             }
@@ -122,14 +117,24 @@ export default {
 </script>
 
 <style scoped>
+/* === ОБЕРТКА ВСЕЙ ДОСКИ === */
+.board-wrapper {
+    display: flex;
+    flex-direction: column;
+    height: 100%; /* Занимает всю доступную высоту родителя */
+    overflow: hidden;
+}
+
 /* === ВЕРХНЯЯ ПАНЕЛЬ ВКЛАДОК === */
 .board-tabs-wrapper {
+    flex-shrink: 0; /* Не сжимается */
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 0 16px 12px;
-    margin-bottom: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid #e2e8f0;
+    background: #ffffff;
 
-    /* Скрываем скроллбар самой панели вкладок для чистоты */
+    /* Скрываем скроллбар */
     scrollbar-width: none;
     -ms-overflow-style: none;
 }
@@ -140,7 +145,7 @@ export default {
 .board-tabs {
     display: inline-flex;
     gap: 10px;
-    min-width: 100%;
+    /* Убираем min-width: 100% - он мешал скроллу */
 }
 
 .board-tab {
@@ -157,6 +162,7 @@ export default {
     white-space: nowrap;
     cursor: pointer;
     transition: all 0.2s ease;
+    flex-shrink: 0; /* Вкладки не сжимаются */
 }
 
 .board-tab:hover {
@@ -191,49 +197,48 @@ export default {
 
 /* === ОСНОВНАЯ ДОСКА === */
 .board-centered {
+    flex: 1; /* Занимает всё оставшееся пространство */
     overflow-x: auto;
-    overflow-y: hidden;
-    padding: 0 16px 16px;
+    overflow-y: auto; /* Разрешаем вертикальный скролл если нужно */
+    padding: 16px;
 
-    /* Плавный скролл для нативных действий (колесико, тачпад) */
+    /* Плавный скролл */
     scroll-behavior: smooth;
 
-    /* Скрываем нижний скроллбар */
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+    /* Скрываем скроллбары */
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 #f1f5f9;
 }
+
+/* Стилизуем скроллбар для Chrome/Safari */
 .board-centered::-webkit-scrollbar {
-    display: none;
+    width: 8px;
+    height: 8px;
+}
+.board-centered::-webkit-scrollbar-track {
+    background: #f1f5f9;
+}
+.board-centered::-webkit-scrollbar-thumb {
+    background-color: #cbd5e1;
+    border-radius: 4px;
+}
+.board-centered::-webkit-scrollbar-thumb:hover {
+    background-color: #94a3b8;
 }
 
 .kanban-board {
     display: flex;
     gap: 16px;
-    width: max-content; /* Позволяет доске расширяться за пределы экрана */
+    width: max-content; /* Растягивается по содержимому */
+    min-width: 100%; /* Но не меньше ширины контейнера */
 }
 
-/* Обертка колонки: запрещаем сжатие и задаем фиксированную/минимальную ширину */
 .kanban-column-wrapper {
     flex-shrink: 0;
-    width: 320px; /* Или ваше стандартное значение ширины колонки */
-    /* Если ширина задается внутри KanbanColumn, можно убрать width отсюда */
+    width: 320px; /* Фиксированная ширина колонки */
 }
 
-/* Анимация перехода колонок */
-.board-columns-move {
-    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.board-columns-enter-active,
-.board-columns-leave-active {
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.board-columns-enter-from,
-.board-columns-leave-to {
-    opacity: 0;
-    transform: scale(0.95);
-}
-
-/* === МОБИЛЬНЫЕ СТИЛИ (остаются без изменений) === */
+/* === МОБИЛЬНЫЕ СТИЛИ === */
 .mobile-tabs-wrapper {
     overflow-x: auto;
     margin-bottom: 12px;
@@ -258,6 +263,7 @@ export default {
     color: #64748b;
     white-space: nowrap;
     transition: all 0.2s;
+    flex-shrink: 0;
 }
 .mobile-tab.active {
     background: #3b82f6;
