@@ -179,7 +179,8 @@ export default {
 .board-wrapper {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    height: calc(100vh - 200px); /* Явная высота - подстройте под ваш layout */
+    min-height: 500px; /* Минимальная высота */
     overflow: hidden;
 }
 
@@ -346,6 +347,7 @@ export default {
 /* === ОСНОВНАЯ ДОСКА === */
 .board-centered {
     flex: 1;
+    min-height: 0; /* КРИТИЧНО для flex-контейнеров! */
     overflow-x: auto;
     overflow-y: auto;
     padding: 16px;
@@ -382,11 +384,14 @@ export default {
     gap: 16px;
     width: max-content;
     min-width: 100%;
+    height: 100%; /* Чтобы колонки растягивались по высоте */
 }
 
 .kanban-column-wrapper {
     flex-shrink: 0;
     width: 320px;
+    display: flex;
+    flex-direction: column;
 }
 
 /* === МОБИЛЬНЫЕ СТИЛИ === */
