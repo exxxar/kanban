@@ -31,7 +31,7 @@
                     </div>
 
                     <div class="tasks-counter">
-                        {{ column.tasks.length }}
+                        {{ cards.length }}
                         <span v-if="column.tasks_count > column.tasks.length" class="total-count">
                             /{{ column.tasks_count }}
                         </span>
@@ -62,10 +62,9 @@
         <div class="kanban-tasks">
             <TransitionGroup name="task-list">
                 <KanbanTask
-                    v-for="task in column.tasks"
-                    :key="task.id"
+                    v-for="task in cards"
+                    :key="`${task.kind || 'task'}-${task.id}`"
                     :task="task"
-                    draggable="true"
                     @edit-task="editTaskForced"
                     @dragstart="onTaskDragStart"
                     @drop="onTaskDrop"
@@ -86,7 +85,7 @@
             </div>
 
             <!-- Пустое состояние (компактное) -->
-            <div v-else-if="column.tasks.length === 0 && !isDraggingColumn" class="empty-state-compact">
+            <div v-else-if="cards.length === 0 && !isDraggingColumn" class="empty-state-compact">
                 <i class="fa-regular fa-clipboard"></i>
                 <p>Пока нет задач. Добавьте первую!</p>
             </div>
@@ -144,7 +143,7 @@
         <ConfirmModal
             v-model:show="showDeleteTaskModal"
             title="Удалить карточку?"
-            :description="`Вы уверены, что хотите удалить ${taskToDelete?.type === 2 ? 'клиента' : 'задачу'} «${taskToDelete?.title || ''}»? Это действие нельзя отменить.`"
+            :description="`Вы уверены, что хотите удалить ${taskToDelete?.kind === 'client' || taskToDelete?.type === 2 ? 'клиента' : 'задачу'} «${taskToDelete?.title || ''}»? Это действие нельзя отменить.`"
             @accept="confirmDeleteTask"
             @reject="cancelDeleteTask"
         />
@@ -197,6 +196,15 @@ export default {
     },
 
     computed: {
+        cards() {
+            const tasks = (this.column.tasks || []).map(task => ({ ...task, kind: 'task' }))
+            const clients = (this.column.clients || []).map(client => ({
+                ...client, kind: 'client', type: 0,
+                title: client.company_name || client.contact_person || 'Новый клиент',
+                client, column_id: client.column_id || this.column.id,
+            }))
+            return [...tasks, ...clients].sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
+        },
         canLoadMore() {
             const info = this.store.taskPagination[this.column.id] || null
             if (!info) return this.column.tasks_count > this.column.tasks.length
@@ -361,7 +369,12 @@ export default {
             if (!this.taskToDelete) return
 
             try {
-                await this.store.deleteTask(this.taskToDelete.id)
+                if (this.taskToDelete.kind === 'client') {
+                    await axios.delete(`/api/boards/${this.store.board.uuid}/clients/${this.taskToDelete.id}`)
+                    this.column.clients = (this.column.clients || []).filter(c => String(c.id) !== String(this.taskToDelete.id))
+                } else {
+                    await this.store.deleteTask(this.taskToDelete.id)
+                }
                 this.cancelDeleteTask()
             } catch (error) {
                 console.error('Ошибка удаления задачи:', error)

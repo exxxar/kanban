@@ -19,7 +19,7 @@ class BoardController extends Controller
     public function getBoard($uuid)
     {
         $board = Board::where('uuid', $uuid)
-            ->with(['columns.tasks' => function ($query) {
+            ->with(['columns.clients', 'columns.tasks' => function ($query) {
                 $query->orderBy('position');
             }])
             ->firstOrFail();
@@ -37,9 +37,7 @@ class BoardController extends Controller
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
 
-        $sources = Client::whereHas('tasks', function ($query) use ($board) {
-            $query->where('board_id', $board->id);
-        })
+        $sources = Client::where('board_id', $board->id)
             ->whereNotNull('source')
             ->where('source', '!=', '')
             ->distinct()
@@ -98,6 +96,9 @@ class BoardController extends Controller
         $board->load([
             'columns' => function ($query) {
                 $query->withCount('tasks');
+            },
+            'columns.clients' => function ($query) {
+                $query->orderBy('position');
             },
             'columns.tasks' => function ($query) {
                 $query->withCount('comments')

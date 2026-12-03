@@ -23,6 +23,9 @@ class KanbanController extends Controller
                 'columns' => function ($q) {
                     $q->withCount('tasks'); // 👈 вот это ключ
                 },
+                'columns.clients' => function ($q) {
+                    $q->withCount('tasks')->orderBy('position');
+                },
                 'columns.tasks' => function ($q) {
                     $q->withCount('comments')
                         ->orderBy('position', 'asc');

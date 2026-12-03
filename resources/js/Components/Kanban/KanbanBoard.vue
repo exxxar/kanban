@@ -436,25 +436,23 @@ export default {
                     page += 1
                 } while (page <= lastPage)
 
-                // Клиент определяется по связанной записи clients, а не по tasks.type:
-                // в базе встречаются клиентские карточки с type = 0.
-                // В каталоге показываем одного клиента один раз, хотя у него может быть много задач.
                 const byClient = new Map()
-                all
-                    .filter(task => task?.client && typeof task.client === 'object' && task.client.id)
-                    .forEach(task => {
-                        const normalized = {
-                            ...task,
-                            column_id: task.column_id ?? task.column?.id ?? null,
-                            column_title: task.column_title || task.column?.title || this.columnTitle(task.column_id)
-                        }
-                        const clientKey = String(task.client.id)
-                        const previous = byClient.get(clientKey)
-                        // Сохраняем наиболее свежую задачу как представителя клиента в каталоге.
-                        if (!previous || new Date(normalized.updated_at || normalized.created_at || 0) >= new Date(previous.updated_at || previous.created_at || 0)) {
-                            byClient.set(clientKey, normalized)
-                        }
-                    })
+                all.forEach(row => {
+                    const client = row?.client && typeof row.client === 'object' ? row.client : row
+                    if (!client?.id) return
+                    const normalized = {
+                        id: client.id,
+                        kind: 'client',
+                        type: 0,
+                        title: client.company_name || client.contact_person || 'Новый клиент',
+                        client,
+                        column_id: client.column_id ?? row.column_id ?? null,
+                        column_title: client.column?.title || row.column_title || this.columnTitle(client.column_id ?? row.column_id),
+                        created_at: client.created_at,
+                        updated_at: client.updated_at,
+                    }
+                    byClient.set(String(client.id), normalized)
+                })
                 this.clientDirectoryTasks = [...byClient.values()]
                 this.clientDirectoryLoaded = true
             } catch (error) {
@@ -465,17 +463,19 @@ export default {
             }
         },
 
-        upsertClientDirectoryTask(task) {
-            // В каталоге одна запись на клиента, а не одна запись на каждую его задачу.
-            if (!task?.id || !task.client || typeof task.client !== 'object' || !task.client.id) return
+        upsertClientDirectoryTask(value) {
+            const client = value?.client && typeof value.client === 'object' ? value.client : value
+            if (!client?.id) return
             const normalized = {
-                ...task,
-                column_id: task.column_id ?? task.column?.id ?? null,
-                column_title: task.column_title || task.column?.title || this.columnTitle(task.column_id)
+                id: client.id, kind: 'client', type: 0,
+                title: client.company_name || client.contact_person || 'Новый клиент',
+                client,
+                column_id: client.column_id ?? value?.column_id ?? null,
+                column_title: client.column?.title || this.columnTitle(client.column_id ?? value?.column_id),
+                created_at: client.created_at, updated_at: client.updated_at,
             }
-            const clientId = String(normalized.client.id)
-            const existingIndex = this.clientDirectoryTasks.findIndex(item => String(item.client?.id) === clientId)
-            if (existingIndex >= 0) this.clientDirectoryTasks.splice(existingIndex, 1, normalized)
+            const index = this.clientDirectoryTasks.findIndex(item => String(item.id) === String(client.id))
+            if (index >= 0) this.clientDirectoryTasks.splice(index, 1, normalized)
             else this.clientDirectoryTasks.unshift(normalized)
         },
         normalizeTaskResponse(payload) {
@@ -521,16 +521,11 @@ export default {
         openClientModalForced(columnId, task) {
 
             console.log("task", task)
+            const client = task?.client || task
             this.isEditClient = true
-            this.editingClient = task.client
-            this.editingClientTask = task
-
-
-            if (task && !task.last_viewed_at) {
-                this.store.markTaskViewed(task.id)
-            }
-
-            this.clientPrefilledColumnId = columnId
+            this.editingClient = client
+            this.editingClientTask = null
+            this.clientPrefilledColumnId = client?.column_id ?? columnId
             this.showClientModal = true
 
         },
@@ -544,16 +539,13 @@ export default {
         },
 
         // Открытие модалки РЕДАКТИРОВАНИЯ клиента
-        openEditClientModal(task) {
-            if (!task || !task.client) {
-                console.warn('Попытка отредактировать задачу без клиента')
-                return
-            }
-
+        openEditClientModal(value) {
+            const client = value?.client && typeof value.client === 'object' ? value.client : value
+            if (!client?.id) return
             this.isEditClient = true
-            this.editingClient = task.client  // ← Данные клиента
-            this.editingClientTask = task     // ← Сама задача
-            this.clientPrefilledColumnId = task.column_id
+            this.editingClient = client
+            this.editingClientTask = null
+            this.clientPrefilledColumnId = client.column_id ?? value?.column_id ?? null
             this.showClientModal = true
         },
         closeClientModal() {
@@ -564,61 +556,41 @@ export default {
             this.clientPrefilledColumnId = null
         },
 
-        // Обработка создания клиента
+        // Клиент создаётся отдельной записью clients, не задачей tasks.
         onClientCreated(payload) {
-            // API создания возвращает {success:true, task:{...}}, а не саму задачу.
-            const newTask = this.normalizeTaskResponse(payload)
-            if (!newTask?.id) {
-                console.error('API не вернул созданную задачу клиента', payload)
-                this.showToast('Клиент создан, но не удалось обновить список. Обновите страницу.')
+            const client = payload?.client || payload?.data?.client || payload
+            if (!client?.id) {
+                this.showToast('Клиент создан, но ответ API не содержит его ID')
                 return
             }
-            const targetColumnId = newTask.column_id ?? this.clientPrefilledColumnId ?? this.defaultClientColumnId
-            const column = this.store.columns.find(c => String(c.id) === String(targetColumnId))
+            const columnId = client.column_id ?? this.clientPrefilledColumnId ?? this.defaultClientColumnId
+            const column = this.store.columns.find(c => String(c.id) === String(columnId))
             if (column) {
-                if (!column.tasks) column.tasks = []
-                const existing = column.tasks.findIndex(t => String(t.id) === String(newTask.id))
-                if (existing >= 0) column.tasks.splice(existing, 1, newTask)
-                else {
-                    column.tasks.unshift(newTask);
-                    column.tasks_count = (column.tasks_count || 0) + 1
-                }
+                if (!column.clients) column.clients = []
+                const index = column.clients.findIndex(c => String(c.id) === String(client.id))
+                if (index >= 0) column.clients.splice(index, 1, client)
+                else column.clients.unshift(client)
             } else {
-                // Если сервер вернул колонку, которой ещё нет в локальном состоянии, обновляем доску.
                 this.store.loadBoard?.(this.initialBoard.uuid)
             }
-            this.upsertClientDirectoryTask(newTask)
+            this.upsertClientDirectoryTask(client)
             this.showToast('Клиент создан')
         },
 
-        // Обработка обновления клиента
         onClientUpdated(payload) {
-            const updatedTask = this.normalizeTaskResponse(payload)
-            if (!updatedTask?.id) return
-            // Находим и обновляем задачу во всех колонках
+            const client = payload?.client || payload?.data?.client || payload
+            if (!client?.id) return
             for (const column of this.store.columns) {
-                const taskIndex = column.tasks.findIndex(t => t.id === updatedTask.id)
-                if (taskIndex !== -1) {
-                    // Если задача переместилась в другую колонку
-                    if (column.id !== updatedTask.column_id) {
-                        // Удаляем из старой колонки
-                        column.tasks.splice(taskIndex, 1)
-                        column.tasks_count = Math.max(0, column.tasks_count - 1)
-
-                        // Добавляем в новую колонку
-                        const targetColumn = this.store.columns.find(c => c.id === updatedTask.column_id)
-                        if (targetColumn) {
-                            targetColumn.tasks.push(updatedTask)
-                            targetColumn.tasks_count = (targetColumn.tasks_count || 0) + 1
-                        }
-                    } else {
-                        // Обновляем на месте
-                        column.tasks[taskIndex] = updatedTask
-                    }
-                    break
-                }
+                if (!Array.isArray(column.clients)) column.clients = []
+                const index = column.clients.findIndex(c => String(c.id) === String(client.id))
+                if (index >= 0) column.clients.splice(index, 1)
             }
-            this.upsertClientDirectoryTask(updatedTask)
+            const target = this.store.columns.find(c => String(c.id) === String(client.column_id))
+            if (target) {
+                if (!target.clients) target.clients = []
+                target.clients.unshift(client)
+            }
+            this.upsertClientDirectoryTask(client)
             this.showToast('Клиент обновлён')
         },
 
@@ -627,7 +599,7 @@ export default {
             // Только карточки типа 0 открывают редактор клиента.
             if (
                 task &&
-                Number(task.type) === 0 &&
+                (task.kind === 'client' || Number(task.type) === 0) &&
                 task.client &&
                 typeof task.client === 'object'
             ) {

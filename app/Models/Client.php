@@ -12,7 +12,7 @@ class Client extends Model
     use HasFactory;
 
     protected $fillable = [
-        'board_id', 'source', 'phone', 'contact_person', 'company_name',
+        'board_id', 'column_id', 'position', 'source', 'phone', 'contact_person', 'company_name',
         'address', 'links', 'interaction_stage', 'deal_comment',
         'partner', 'cost', 'placement_type','custom_data',
 
@@ -54,6 +54,11 @@ class Client extends Model
         'contract_status' => 'Статус договора',
         'act_status' => 'Статус акта выполненных работ',
     ];
+
+    public function column(): BelongsTo
+    {
+        return $this->belongsTo(Column::class, 'column_id');
+    }
 
     public function tasks(): \Illuminate\Database\Eloquent\Relations\HasMany
     {

@@ -56,6 +56,11 @@ class Column extends Model
         $this->attributes['config'] = json_encode($config);
     }
 
+    public function clients(): HasMany
+    {
+        return $this->hasMany(Client::class, 'column_id')->orderBy('position');
+    }
+
     public function tasks():HasMany
     {
         return $this->hasMany(Task::class,'column_id','id')->orderBy('position');
