@@ -15,29 +15,36 @@ class ClientController extends Controller
      */
     public function getTasks(int $clientId)
     {
-        $client = \App\Models\Client::findOrFail($clientId);
+        // 1. Находим клиента и сразу подгружаем его основную задачу
+        $client = \App\Models\Client::with('task')->findOrFail($clientId);
+        $boardId = $client->task ? $client->task->board_id : null;
 
-        // Ищем задачи, где client_id = clientId
-        $tasks = \App\Models\Task::where('client_id', $client->id)
-            ->with(['column', 'tags'])
+        // 2. Ищем все задачи на этой доске, у которых есть клиент с таким же телефоном или названием компании
+        // Это позволит увидеть все сделки/задачи, где фигурирует этот клиент
+        $tasks = \App\Models\Task::where('board_id', $boardId)
+            ->whereHas('client', function ($query) use ($client) {
+                $query->where(function ($q) use ($client) {
+                    if (!empty($client->phone)) {
+                        $q->orWhere('phone', $client->phone);
+                    }
+                    if (!empty($client->company_name)) {
+                        $q->orWhere('company_name', $client->company_name);
+                    }
+                    // Гарантируем, что мы найдем хотя бы прямую связь, если phone/company пустые
+                    $q->orWhere('id', $client->id);
+                });
+            })
+            ->with(['column', 'tags', 'client'])
             ->withCount('comments')
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // Fallback: если связи через client_id нет, но клиент привязан к task_id,
-        // попробуем найти задачи на той же доске, где есть этот клиент
+        // 3. Fallback: Если вдруг по каким-то причинам ничего не нашли, но есть прямая привязка task_id, вернем хотя бы её
         if ($tasks->isEmpty() && $client->task_id) {
-            $boardId = \App\Models\Task::find($client->task_id)?->board_id;
-            if ($boardId) {
-                $tasks = \App\Models\Task::where('board_id', $boardId)
-                    ->whereHas('client', function ($q) use ($client) {
-                        $q->where('id', $client->id);
-                    })
-                    ->with(['column', 'tags'])
-                    ->withCount('comments')
-                    ->orderBy('created_at', 'desc')
-                    ->get();
-            }
+            $tasks = \App\Models\Task::where('id', $client->task_id)
+                ->with(['column', 'tags', 'client'])
+                ->withCount('comments')
+                ->get();
         }
 
         return response()->json([
