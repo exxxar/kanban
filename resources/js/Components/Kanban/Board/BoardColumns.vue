@@ -32,48 +32,50 @@
         </div>
     </div>
 
-    <!-- === ДЕСКТОПНАЯ ДОСКА === -->
-    <div v-if="activeView === 'tasks'" class="board-wrapper d-none d-md-block">
+    <!-- Верхняя панель с dropdown выбора колонок -->
+    <div v-if="activeView === 'tasks'" class="board-controls">
+        <div class="column-selector" ref="columnSelector">
+            <button
+                type="button"
+                class="selector-toggle"
+                @click="toggleSelector"
+            >
+                <i class="fa-solid fa-columns"></i>
+                <span>Колонки</span>
+                <span class="selector-count">{{ selectedColumnIds.length }}/{{ columns.length }}</span>
+                <i class="fa-solid fa-chevron-down" :class="{ 'rotated': isSelectorOpen }"></i>
+            </button>
 
-        <!-- Верхняя панель с dropdown выбора колонок -->
-        <div class="board-controls">
-            <div class="column-selector" ref="columnSelector">
-                <button
-                    type="button"
-                    class="selector-toggle"
-                    @click="toggleSelector"
-                >
-                    <i class="fa-solid fa-columns"></i>
-                    <span>Колонки</span>
-                    <span class="selector-count">{{ selectedColumnIds.length }}/{{ columns.length }}</span>
-                    <i class="fa-solid fa-chevron-down" :class="{ 'rotated': isSelectorOpen }"></i>
-                </button>
+            <div v-if="isSelectorOpen" class="selector-dropdown">
+                <div class="selector-header">
+                    <span>Отображение колонок</span>
+                    <button type="button" class="selector-action" @click="selectAll">Все</button>
+                    <button type="button" class="selector-action" @click="deselectAll">Сбросить</button>
+                </div>
 
-                <div v-if="isSelectorOpen" class="selector-dropdown">
-                    <div class="selector-header">
-                        <span>Отображение колонок</span>
-                        <button type="button" class="selector-action" @click="selectAll">Все</button>
-                        <button type="button" class="selector-action" @click="deselectAll">Сбросить</button>
-                    </div>
-
-                    <div class="selector-list">
-                        <label
-                            v-for="col in columns"
-                            :key="col.id"
-                            class="selector-item"
+                <div class="selector-list">
+                    <label
+                        v-for="col in columns"
+                        :key="col.id"
+                        class="selector-item"
+                    >
+                        <input
+                            type="checkbox"
+                            :value="col.id"
+                            v-model="selectedColumnIds"
                         >
-                            <input
-                                type="checkbox"
-                                :value="col.id"
-                                v-model="selectedColumnIds"
-                            >
-                            <span class="selector-item-title">{{ col.title }}</span>
-                            <span class="selector-item-count">{{ col.tasks?.length || 0 }}</span>
-                        </label>
-                    </div>
+                        <span class="selector-item-title">{{ col.title }}</span>
+                        <span class="selector-item-count">{{ col.tasks?.length || 0 }}</span>
+                    </label>
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- === ДЕСКТОПНАЯ ДОСКА === -->
+    <div v-if="activeView === 'tasks'" class="board-wrapper d-none d-md-block">
+
+
 
         <!-- Основная доска с видимым скроллбаром -->
         <div class="board-centered" ref="mainBoard">

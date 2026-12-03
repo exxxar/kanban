@@ -45,8 +45,7 @@ class Kernel extends HttpKernel
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
         ],
 
-        // Сессионная часть web-группы для внутренних API доски.
-        // Не добавляем Inertia middleware ко всем JSON-запросам.
+
         'web.session' => [
             \App\Http\Middleware\EncryptCookies::class,
             \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
