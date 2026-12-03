@@ -10,6 +10,22 @@ window.axios = axios;
 
 window.axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 
+// ==========================================
+// ДОБАВЛЕНА ПОДДЕРЖКА CSRF ТОКЕНА
+// ==========================================
+// Ищем стандартный тег csrf-token, если его нет — ищем ваш тег token
+let token = document.head.querySelector('meta[name="csrf-token"]');
+if (!token) {
+    token = document.head.querySelector('meta[name="token"]');
+}
+
+if (token) {
+    window.axios.defaults.headers.common['X-CSRF-TOKEN'] = token.content;
+} else {
+    console.error('CSRF token not found: https://laravel.com/docs/csrf#csrf-x-csrf-token');
+}
+// ==========================================
+
 /**
  * Echo exposes an expressive API for subscribing to channels and listening
  * for events that are broadcast by Laravel. Echo and event broadcasting
@@ -39,9 +55,11 @@ window.addEventListener('beforeinstallprompt', (e) => {
     deferredPrompt = e
 
     // Показываем кнопку "Установить"
-    const modal = new bootstrap.Modal(document.getElementById('installPwaModal'))
-    if (modal)
+    const modalElement = document.getElementById('installPwaModal')
+    if (modalElement) {
+        const modal = new bootstrap.Modal(modalElement)
         modal.show()
+    }
 })
 
 window.installPWA = ()=> {
@@ -53,8 +71,12 @@ window.installPWA = ()=> {
         deferredPrompt = null
 
         // Закрываем модалку после установки
-        const modal = bootstrap.Modal.getInstance(document.getElementById('installPwaModal'))
-        if (modal)
-            modal.hide()
+        const modalElement = document.getElementById('installPwaModal')
+        if (modalElement) {
+            const modal = bootstrap.Modal.getInstance(modalElement)
+            if (modal) {
+                modal.hide()
+            }
+        }
     })
 }
