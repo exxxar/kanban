@@ -851,7 +851,7 @@ export default {
         handleCreateTaskForClient(clientId) {
             this.close() // Закрываем модалку клиента
             // Здесь вызовите ваш метод открытия модалки задачи, передав clientId
-            // Например: this.$emit('open-new-task', { clientId: clientId, columnId: this.form.column_id })
+            this.$emit('open-new-task', clientId);
             console.log('Создать задачу для клиента:', clientId)
         },
 

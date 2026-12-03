@@ -112,6 +112,15 @@
                                     </div>
                                 </div>
 
+                                <!-- Внутри TaskModal.vue, в секции "Основная информация", после названия -->
+                                <div v-if="local.client_id && !task" class="form-group full-width">
+                                    <label class="form-label-custom">
+                                        <i class="fa-solid fa-link me-1" style="color: #10b981;"></i>
+                                        Привязано к клиенту (ID: {{ local.client_id }})
+                                    </label>
+                                    <small class="text-muted">Эта задача будет автоматически связана с карточкой клиента.</small>
+                                </div>
+
                                 <div class="form-group full-width">
                                     <label class="form-label-custom">Описание</label>
                                     <div class="textarea-wrapper">
@@ -701,7 +710,8 @@ export default {
     props: {
         task: Object,
         columnId: Number,
-        boardUuid: { type: String, required: true }
+        boardUuid: { type: String, required: true },
+        prefilledClientId: { type: [Number, String], default: null } // <-- ДОБАВИТЬ
     },
     emits: ['close', 'add-task', 'edit-task', 'reminders-updated'],
 
@@ -727,6 +737,7 @@ export default {
                 tag_ids: [],
                 labels: ['development'],
                 column_id: this.columnId,
+                client_id: this.prefilledClientId || null,
                 subtasks: [],
                 custom_data: {}
             }
