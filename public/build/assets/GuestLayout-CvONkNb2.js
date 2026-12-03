@@ -1,1 +1,0 @@
-import{_ as o}from"./_plugin-vue_export-helper-DlAUqK2U.js";import{f as t,m as s,o as r}from"./app-DIUCQcAe.js";const c={},a={class:"guest-layout"};function n(e,_){return r(),t("div",a,[s(e.$slots,"default")])}const m=o(c,[["render",n]]);export{m as G};

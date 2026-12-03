@@ -9,6 +9,7 @@ class Task extends Model
 {
     protected $fillable = [
         'column_id',
+        'client_id',
         'title',
         'board_id',
         'description',
@@ -32,6 +33,7 @@ class Task extends Model
         'custom_data' => 'array',
         'type' => 'integer',
         'board_id' => 'integer',
+        'client_id' => 'integer',
         'column_id' => 'integer',
         'due_date' => 'date',
         'last_viewed_at' => 'datetime'

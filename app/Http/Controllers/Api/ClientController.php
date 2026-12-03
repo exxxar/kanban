@@ -10,41 +10,40 @@ use Illuminate\Http\Request;
 class ClientController extends Controller
 {
 
-    /**
-     * 🆕 Получить все задачи, связанные с клиентом
-     */
     public function getTasks(int $clientId)
     {
-        // 1. Находим клиента и сразу подгружаем его основную задачу
-        $client = \App\Models\Client::with('task')->findOrFail($clientId);
-        $boardId = $client->task ? $client->task->board_id : null;
+        $client = \App\Models\Client::findOrFail($clientId);
 
-        // 2. Ищем все задачи на этой доске, у которых есть клиент с таким же телефоном или названием компании
-        // Это позволит увидеть все сделки/задачи, где фигурирует этот клиент
-        $tasks = \App\Models\Task::where('board_id', $boardId)
-            ->whereHas('client', function ($query) use ($client) {
-                $query->where(function ($q) use ($client) {
-                    if (!empty($client->phone)) {
-                        $q->orWhere('phone', $client->phone);
-                    }
-                    if (!empty($client->company_name)) {
-                        $q->orWhere('company_name', $client->company_name);
-                    }
-                    // Гарантируем, что мы найдем хотя бы прямую связь, если phone/company пустые
-                    $q->orWhere('id', $client->id);
-                });
-            })
+        // 1. ПРЯМОЙ ПОИСК: Ищем задачи, где явно указан client_id (новый, правильный способ)
+        $tasks = \App\Models\Task::where('client_id', $client->id)
             ->with(['column', 'tags', 'client'])
             ->withCount('comments')
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // 3. Fallback: Если вдруг по каким-то причинам ничего не нашли, но есть прямая привязка task_id, вернем хотя бы её
-        if ($tasks->isEmpty() && $client->task_id) {
-            $tasks = \App\Models\Task::where('id', $client->task_id)
+        // 2. ФОЛЛБЭК: Если прямых совпадений нет, ищем по совпадению телефона/компании на той же доске
+        // (Это нужно, чтобы подтянуть старые задачи, созданные до добавления client_id)
+        if ($tasks->isEmpty() && $client->task && $client->task->board_id) {
+            $boardId = $client->task->board_id;
+
+            $fallbackTasks = \App\Models\Task::where('board_id', $boardId)
+                ->whereHas('client', function ($query) use ($client) {
+                    $query->where(function ($q) use ($client) {
+                        if (!empty($client->phone)) {
+                            $q->orWhere('phone', $client->phone);
+                        }
+                        if (!empty($client->company_name)) {
+                            $q->orWhere('company_name', $client->company_name);
+                        }
+                        $q->orWhere('id', $client->id);
+                    });
+                })
                 ->with(['column', 'tags', 'client'])
                 ->withCount('comments')
+                ->orderBy('created_at', 'desc')
                 ->get();
+
+            $tasks = $fallbackTasks;
         }
 
         return response()->json([
