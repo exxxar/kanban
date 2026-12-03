@@ -32,30 +32,54 @@
         </div>
     </div>
 
-    <!-- === ДЕСКТОПНАЯ ДОСКА С ВЕРХНИМИ ВКЛАДКАМИ === -->
+    <!-- === ДЕСКТОПНАЯ ДОСКА === -->
     <div v-if="activeView === 'tasks'" class="board-wrapper d-none d-md-block">
 
-        <!-- Верхняя панель вкладок -->
-        <div class="board-tabs-wrapper" ref="tabsWrapper">
-            <div class="board-tabs">
+        <!-- Верхняя панель с dropdown выбора колонок -->
+        <div class="board-controls">
+            <div class="column-selector" ref="columnSelector">
                 <button
-                    v-for="col in columns"
-                    :key="col.id"
-                    class="board-tab"
-                    :class="{ 'active': activeColumn === col.id }"
-                    @click="scrollToColumn(col.id)"
+                    type="button"
+                    class="selector-toggle"
+                    @click="toggleSelector"
                 >
-                    <span class="tab-title">{{ col.title }}</span>
-                    <span class="tab-count">{{ col.tasks?.length || 0 }}</span>
+                    <i class="fa-solid fa-columns"></i>
+                    <span>Колонки</span>
+                    <span class="selector-count">{{ selectedColumnIds.length }}/{{ columns.length }}</span>
+                    <i class="fa-solid fa-chevron-down" :class="{ 'rotated': isSelectorOpen }"></i>
                 </button>
+
+                <div v-if="isSelectorOpen" class="selector-dropdown">
+                    <div class="selector-header">
+                        <span>Отображение колонок</span>
+                        <button type="button" class="selector-action" @click="selectAll">Все</button>
+                        <button type="button" class="selector-action" @click="deselectAll">Сбросить</button>
+                    </div>
+
+                    <div class="selector-list">
+                        <label
+                            v-for="col in columns"
+                            :key="col.id"
+                            class="selector-item"
+                        >
+                            <input
+                                type="checkbox"
+                                :value="col.id"
+                                v-model="selectedColumnIds"
+                            >
+                            <span class="selector-item-title">{{ col.title }}</span>
+                            <span class="selector-item-count">{{ col.tasks?.length || 0 }}</span>
+                        </label>
+                    </div>
+                </div>
             </div>
         </div>
 
-        <!-- Основная доска -->
+        <!-- Основная доска с видимым скроллбаром -->
         <div class="board-centered" ref="mainBoard">
             <div class="kanban-board">
                 <div
-                    v-for="column in columns"
+                    v-for="column in visibleColumns"
                     :key="column.id"
                     :data-column-id="column.id"
                     class="kanban-column-wrapper"
@@ -88,22 +112,56 @@ export default {
         activeColumnData: { type: Object, default: null }
     },
     emits: ['update:activeColumn', 'open-notification', 'open-sort', 'add-task', 'add-client', 'edit-task', 'edit-client'],
+    data() {
+        return {
+            isSelectorOpen: false,
+            selectedColumnIds: []
+        }
+    },
+    computed: {
+        visibleColumns() {
+            // Показываем только выбранные колонки
+            return this.columns.filter(col => this.selectedColumnIds.includes(col.id))
+        }
+    },
+    watch: {
+        // При загрузке колонок выбираем все по умолчанию
+        columns: {
+            immediate: true,
+            handler(newColumns) {
+                if (newColumns.length > 0 && this.selectedColumnIds.length === 0) {
+                    this.selectedColumnIds = newColumns.map(col => col.id)
+                }
+            }
+        }
+    },
+    mounted() {
+        // Закрываем dropdown при клике вне его
+        document.addEventListener('click', this.handleClickOutside)
+    },
+    beforeUnmount() {
+        document.removeEventListener('click', this.handleClickOutside)
+    },
     methods: {
         openColumn(column) {
-            this.$emit('update:activeColumn', column.id);
+            this.$emit('update:activeColumn', column.id)
         },
 
-        scrollToColumn(columnId) {
-            this.$emit('update:activeColumn', columnId);
+        toggleSelector() {
+            this.isSelectorOpen = !this.isSelectorOpen
+        },
 
-            const targetElement = this.$refs.mainBoard?.querySelector(`[data-column-id="${columnId}"]`);
+        selectAll() {
+            this.selectedColumnIds = this.columns.map(col => col.id)
+        },
 
-            if (targetElement) {
-                targetElement.scrollIntoView({
-                    behavior: 'smooth',
-                    inline: 'center',
-                    block: 'nearest'
-                });
+        deselectAll() {
+            this.selectedColumnIds = []
+        },
+
+        handleClickOutside(event) {
+            if (this.$refs.columnSelector && !this.$refs.columnSelector.contains(event.target)) {
+                this.isSelectorOpen = false
             }
         },
 
@@ -121,107 +179,200 @@ export default {
 .board-wrapper {
     display: flex;
     flex-direction: column;
-    height: 100%; /* Занимает всю доступную высоту родителя */
+    height: 100%;
     overflow: hidden;
 }
 
-/* === ВЕРХНЯЯ ПАНЕЛЬ ВКЛАДОК === */
-.board-tabs-wrapper {
-    flex-shrink: 0; /* Не сжимается */
-    overflow-x: auto;
-    overflow-y: hidden;
+/* === ПАНЕЛЬ УПРАВЛЕНИЯ === */
+.board-controls {
+    flex-shrink: 0;
     padding: 12px 16px;
     border-bottom: 1px solid #e2e8f0;
     background: #ffffff;
-
-    /* Скрываем скроллбар */
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-}
-.board-tabs-wrapper::-webkit-scrollbar {
-    display: none;
 }
 
-.board-tabs {
-    display: inline-flex;
-    gap: 10px;
-    /* Убираем min-width: 100% - он мешал скроллу */
+.column-selector {
+    position: relative;
+    display: inline-block;
 }
 
-.board-tab {
+.selector-toggle {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 16px;
-    background: #f1f5f9;
+    padding: 8px 14px;
+    background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
-    color: #64748b;
-    white-space: nowrap;
+    color: #475569;
     cursor: pointer;
     transition: all 0.2s ease;
-    flex-shrink: 0; /* Вкладки не сжимаются */
 }
 
-.board-tab:hover {
-    background: #e2e8f0;
-    color: #334155;
-    transform: translateY(-1px);
+.selector-toggle:hover {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
 }
 
-.board-tab.active {
-    background: #3b82f6;
-    color: #ffffff;
-    border-color: #3b82f6;
-    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.25);
+.selector-toggle i:first-child {
+    color: #64748b;
 }
 
-.tab-count {
+.selector-count {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 22px;
+    min-width: 40px;
     height: 22px;
-    padding: 0 6px;
-    background: rgba(0, 0, 0, 0.08);
+    padding: 0 8px;
+    background: #3b82f6;
+    color: #ffffff;
     border-radius: 11px;
     font-size: 11px;
     font-weight: 700;
 }
 
-.board-tab.active .tab-count {
-    background: rgba(255, 255, 255, 0.25);
+.selector-toggle .fa-chevron-down {
+    font-size: 10px;
+    color: #94a3b8;
+    transition: transform 0.2s ease;
+}
+
+.selector-toggle .fa-chevron-down.rotated {
+    transform: rotate(180deg);
+}
+
+/* === DROPDOWN === */
+.selector-dropdown {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 280px;
+    max-height: 400px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+    z-index: 1000;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.selector-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid #f1f5f9;
+    background: #f8fafc;
+}
+
+.selector-header span {
+    flex: 1;
+    font-size: 12px;
+    font-weight: 700;
+    color: #475569;
+}
+
+.selector-action {
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748b;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.selector-action:hover {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #334155;
+}
+
+.selector-list {
+    overflow-y: auto;
+    padding: 8px;
+    max-height: 340px;
+}
+
+.selector-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.selector-item:hover {
+    background: #f8fafc;
+}
+
+.selector-item input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: #3b82f6;
+}
+
+.selector-item-title {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+}
+
+.selector-item-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    background: #f1f5f9;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
 }
 
 /* === ОСНОВНАЯ ДОСКА === */
 .board-centered {
-    flex: 1; /* Занимает всё оставшееся пространство */
+    flex: 1;
     overflow-x: auto;
-    overflow-y: auto; /* Разрешаем вертикальный скролл если нужно */
+    overflow-y: auto;
     padding: 16px;
-
-    /* Плавный скролл */
     scroll-behavior: smooth;
 
-    /* Скрываем скроллбары */
+    /* Видимый скроллбар */
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 #f1f5f9;
 }
 
-/* Стилизуем скроллбар для Chrome/Safari */
+/* Скроллбар для Chrome/Safari/Edge */
 .board-centered::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
 }
+
 .board-centered::-webkit-scrollbar-track {
     background: #f1f5f9;
+    border-radius: 5px;
 }
+
 .board-centered::-webkit-scrollbar-thumb {
     background-color: #cbd5e1;
-    border-radius: 4px;
+    border-radius: 5px;
+    border: 2px solid #f1f5f9;
 }
+
 .board-centered::-webkit-scrollbar-thumb:hover {
     background-color: #94a3b8;
 }
@@ -229,13 +380,13 @@ export default {
 .kanban-board {
     display: flex;
     gap: 16px;
-    width: max-content; /* Растягивается по содержимому */
-    min-width: 100%; /* Но не меньше ширины контейнера */
+    width: max-content;
+    min-width: 100%;
 }
 
 .kanban-column-wrapper {
     flex-shrink: 0;
-    width: 320px; /* Фиксированная ширина колонки */
+    width: 320px;
 }
 
 /* === МОБИЛЬНЫЕ СТИЛИ === */
