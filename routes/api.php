@@ -1,9 +1,18 @@
+
 <?php
 
+use App\Http\Controllers\AI\AIClientController;
+use App\Http\Controllers\Api\BoardClientFinanceController;
+use App\Http\Controllers\Api\BoardClientsController;
+use App\Http\Controllers\Api\BoardNoteController;
+use App\Http\Controllers\Api\ClientFinanceController;
+use App\Http\Controllers\Api\ClientFinancialStatsController;
+use App\Http\Controllers\Api\ClientReminderController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\ApiController;
 use App\Http\Controllers\BoardController;
+use App\Http\Controllers\BoardAccessController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ColumnController;
@@ -15,193 +24,457 @@ use App\Http\Controllers\TagController;
 use App\Http\Controllers\TaskAttachmentController;
 use App\Http\Controllers\TaskCommentController;
 use App\Http\Controllers\TaskController;
+
 use App\Models\ApiToken;
 use App\Models\Board;
+
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+
 
 /*
 |--------------------------------------------------------------------------
 | API Routes
 |--------------------------------------------------------------------------
 |
-| Here is where you can register API routes for your application. These
-| routes are loaded by the RouteServiceProvider and all of them will
-| be assigned to the "api" middleware group. Make something great!
+| Все маршруты автоматически получают префикс /api
+| и middleware-группу api.
 |
 */
+
+
+// =====================================================
+// AUTHENTICATION
+// =====================================================
 
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
-Route::prefix('boards')->group(function () {
-    // Получить доску по UUID
-
-    Route::get('/choose-template', [HomeController::class, 'chooseTemplate']);
 
 
-    Route::get('{uuid}', [KanbanController::class, 'getBoard']);
-    // Обновить доску
-    Route::put('{uuid}', [BoardController::class, 'update'])
-        ->middleware('dispatch.board');
+// =====================================================
+// BOARDS
+// =====================================================
 
-    Route::get('{uuid}/lead-sources', [BoardController::class, 'getLeadSources']);
+Route::prefix('boards')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
 
-    // Создать доску
-    Route::post('/', [KanbanController::class, 'createBoard']);
-    // Экспорт доски
-    Route::get('{board}/export', [BoardController::class, 'export']);
-    // Теги доски
-    Route::get('{uuid}/tags', [TagController::class, 'index']);
-    Route::post('{uuid}/tags', [TagController::class, 'store']);
-    // Колонки доски
-    Route::post('{uuid}/columns', [KanbanController::class, 'storeColumn']);
-    // Задачи доски
-    Route::post('{uuid}/tasks', [KanbanController::class, 'storeTask']);
-    // Переупорядочивание колонок
-    Route::put('{uuid}/columns/reorder', [ColumnController::class, 'reorder'])
-        ->middleware('dispatch.board');
-    Route::get('/{uuid}/get', [BoardController::class, 'getBoard']);
-    Route::post('/{uuid}/config', [BoardController::class, 'setConfig']);
-    Route::post('/{uuid}/apply-template', [HomeController::class, 'applyTemplate']);
-    Route::post('{uuid}/refresh-uuid', [BoardController::class, 'refreshUuid']);
+        // Шаблоны
+        Route::get('/choose-template', [HomeController::class, 'chooseTemplate']);
 
-});
-Route::prefix('online')->group(function () {
-    Route::post('/heartbeat', [OnlineController::class, 'heartbeat']);
-    Route::get('/{board_uuid}', [OnlineController::class, 'getOnline']);
-});
+        // Получение доски
+        Route::get('{uuid}', [KanbanController::class, 'getBoard']);
+        Route::get('/{uuid}/get', [BoardController::class, 'getBoard']);
 
-Route::prefix('test')->group(function () {
-    Route::post('/card', [HomeController::class, 'testCards']);
-});
+        // Создание доски
+        Route::post('/', [KanbanController::class, 'createBoard']);
 
+        // Обновление доски
+        Route::put('{uuid}', [BoardController::class, 'update'])
+            ->middleware('dispatch.board');
 
-Route::prefix('cards')->group(function () {
-    // История сообщений по карточке
-    Route::get('/{cardId}/messages', [ChatController::class, 'index']);
+        // Конфигурация доски
+        Route::post('/{uuid}/config', [BoardController::class, 'setConfig']);
 
-    // Отправка нового сообщения (с указанием board для webhook)
-    Route::post('/{cardId}/send', [ChatController::class, 'store']);
+        // Обновление UUID
+        Route::post('{uuid}/refresh-uuid', [BoardController::class, 'refreshUuid']);
 
-    // Пометить сообщение как прочитанное
-    Route::post('/mark-as-read/{messageId}', [ChatController::class, 'markRead']);
-});
+        Route::get('{uuid}/financial-stats', [ClientFinancialStatsController::class, 'show']);
+
+        Route::get('{uuid}/notes', [BoardNoteController::class, 'index']);
+        Route::post('{uuid}/notes', [BoardNoteController::class, 'store']);
+        Route::put('{uuid}/notes/{note}', [BoardNoteController::class, 'update']);
+        Route::delete('{uuid}/notes/{note}', [BoardNoteController::class, 'destroy']);
 
 
-Route::prefix('columns')->group(function () {
-    // Обновить колонку
-    Route::put('{column}', [KanbanController::class, 'updateColumn'])
-        ->middleware('dispatch.board');
-    // Удалить колонку
-    Route::delete('{column}', [KanbanController::class, 'deleteColumn'])
-        ->middleware('dispatch.board');
-    // Переименовать колонку
-    Route::put('{column}', [KanbanController::class, 'renameColumn'])
-        ->middleware('dispatch.board');
-    // Получить задачи колонки (пагинация)
+        // Финансы клиента
+        Route::get(
+            '{uuid}/clients/{client}/finance',
+            [BoardClientFinanceController::class, 'show']
+        )->name('boards.clients.finance');
 
-    Route::post('/{column}/notifications', [TaskController::class, 'updateNotifications']);
+        Route::get('{uuid}/clients', [BoardClientsController::class, 'index']);
+    //    Route::get('{uuid}/clients/{clientId}/finance', [ClientFinanceController::class, 'index']);
+        Route::post('{uuid}/clients/{clientId}/payments', [ClientFinanceController::class, 'storePayment']);
+        Route::post('{uuid}/clients/{clientId}/invoices', [ClientFinanceController::class, 'storeInvoice']);
 
-    Route::get('{column}/tasks', [TaskController::class, 'paginated'])
-        ->middleware('dispatch.board');
-    // Переупорядочивание задач в колонке
-    Route::put('{column}/tasks/reorder', [TaskController::class, 'reorder'])
-        ->middleware('dispatch.board');
-});
 
-Route::prefix('tasks')->group(function () {
-    // Обновить задачу
-    Route::put('{task}', [KanbanController::class, 'updateTask'])
-        ->middleware('dispatch.board');
-    // Удалить задачу
-    Route::delete('{task}', [KanbanController::class, 'deleteTask'])
-        ->middleware('dispatch.board');
-    // Перемещение задачи
-    Route::post('move', [KanbanController::class, 'moveTask'])
-        ->middleware('dispatch.board');
-    // Дублирование задачи
-    Route::post('{task}/duplicate', [KanbanController::class, 'duplicate'])
-        ->middleware('dispatch.board');
-    // Отметить задачу как просмотренную
-    Route::post('{task}/view', [TaskController::class, 'markViewed']);
-});
+        // Источники лидов
+        Route::get('{uuid}/lead-sources', [BoardController::class, 'getLeadSources']);
 
-Route::prefix('tags')->group(function () {
-    Route::delete('{tag}', [TagController::class, 'destroy']);
-});
+        // Экспорт
+        Route::get('{board}/export', [BoardController::class, 'export']);
 
-Route::prefix('clients')->group(function () {
-    Route::get('/{client}/activities', [ClientController::class, 'activities']);
-    Route::get('/{client}/export', [ClientController::class, 'export']);
-});
+        // Применение шаблона
+        Route::post('/{uuid}/apply-template', [HomeController::class, 'applyTemplate']);
 
-Route::prefix('push')->group(function () {
-    Route::post('subscribe', [PushController::class, 'subscribe']);
-    Route::get('test', [PushController::class, 'sendTest']);
-});
+        // Теги доски
+        Route::get('{uuid}/tags', [TagController::class, 'index']);
+        Route::post('{uuid}/tags', [TagController::class, 'store']);
 
-Route::post("/token", function (Request $request) {
+        // Колонки доски
+        Route::post('{uuid}/columns', [KanbanController::class, 'storeColumn']);
+
+        // Переупорядочивание колонок
+        Route::put('{uuid}/columns/reorder', [ColumnController::class, 'reorder'])
+            ->middleware('dispatch.board');
+
+        // Задачи доски
+        Route::post('{uuid}/tasks', [KanbanController::class, 'storeTask']);
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Напоминания
+        |--------------------------------------------------------------------------
+        */
+
+        Route::prefix('{uuid}/reminders')->group(function () {
+
+            // Все напоминания доски
+            Route::get('/', [
+                ClientReminderController::class,
+                'index'
+            ]);
+
+            // Просмотр
+            Route::post('/{reminderId}/view', [
+                ClientReminderController::class,
+                'markViewed'
+            ]);
+
+            // Завершение
+            Route::post('/{reminderId}/complete', [
+                ClientReminderController::class,
+                'complete'
+            ]);
+
+            // Удаление
+            Route::delete('/{reminderId}', [
+                ClientReminderController::class,
+                'destroy'
+            ]);
+        });
+
+
+
+        // =================================================
+        // ДОСТУП И СОТРУДНИКИ ДОСКИ
+        // =================================================
+
+        Route::get('{uuid}/access', [BoardAccessController::class, 'show']);
+
+        Route::put('{uuid}/access', [BoardAccessController::class, 'updateAccess']);
+
+        Route::post('{uuid}/access/members', [BoardAccessController::class, 'invite']);
+
+        Route::post('{uuid}/access/members/bulk', [BoardAccessController::class, 'inviteBatch']);
+
+        Route::patch(
+            '{uuid}/access/members/{userId}',
+            [BoardAccessController::class, 'updateMember']
+        );
+
+        Route::delete(
+            '{uuid}/access/members/{userId}',
+            [BoardAccessController::class, 'removeMember']
+        );
+
+        Route::get('{uuid}/access/roles', [BoardAccessController::class, 'roles']);
+    });
+
+
+// =====================================================
+// ONLINE USERS
+// =====================================================
+
+Route::prefix('online')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
+
+        Route::post('/heartbeat', [OnlineController::class, 'heartbeat']);
+
+        Route::get('/{board_uuid}', [OnlineController::class, 'getOnline']);
+    });
+
+
+// =====================================================
+// TEST CARDS
+// =====================================================
+
+Route::prefix('test')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
+
+        Route::post('/card', [HomeController::class, 'testCards']);
+    });
+
+
+// =====================================================
+// CARD MESSAGES
+// =====================================================
+
+Route::prefix('cards')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
+
+        // История сообщений
+        Route::get('/{cardId}/messages', [ChatController::class, 'index']);
+
+        // Отправка сообщения
+        Route::post('/{cardId}/send', [ChatController::class, 'store']);
+
+        // Прочтение сообщения
+        Route::post('/mark-as-read/{messageId}', [ChatController::class, 'markRead']);
+    });
+
+
+// =====================================================
+// COLUMNS
+// =====================================================
+
+Route::prefix('columns')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
+
+        // Обновление колонки
+        Route::put('{column}', [KanbanController::class, 'updateColumn'])
+            ->middleware('dispatch.board');
+
+        // Удаление колонки
+        Route::delete('{column}', [KanbanController::class, 'deleteColumn'])
+            ->middleware('dispatch.board');
+
+        // Переименование колонки
+        Route::put('{column}/rename', [KanbanController::class, 'renameColumn'])
+            ->middleware('dispatch.board');
+
+        // Уведомления колонки
+        Route::post('/{column}/notifications', [TaskController::class, 'updateNotifications']);
+
+        // Задачи колонки
+        Route::get('{column}/tasks', [TaskController::class, 'paginated'])
+            ->middleware('dispatch.board');
+
+        // Переупорядочивание задач
+        Route::put('{column}/tasks/reorder', [TaskController::class, 'reorder'])
+            ->middleware('dispatch.board');
+    });
+
+
+// =====================================================
+// TASKS
+// =====================================================
+
+Route::prefix('tasks')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
+
+        // Обновление задачи
+        Route::put('{task}', [KanbanController::class, 'updateTask'])
+            ->middleware('dispatch.board');
+
+        // Удаление задачи
+        Route::delete('{task}', [KanbanController::class, 'deleteTask'])
+            ->middleware('dispatch.board');
+
+        // Перемещение задачи
+        Route::post('move', [KanbanController::class, 'moveTask'])
+            ->middleware('dispatch.board');
+
+        // Дублирование задачи
+        Route::post('{task}/duplicate', [KanbanController::class, 'duplicate'])
+            ->middleware('dispatch.board');
+
+        // Отметить задачу просмотренной
+        Route::post('{task}/view', [TaskController::class, 'markViewed']);
+    });
+
+
+// =====================================================
+// TAGS
+// =====================================================
+
+Route::prefix('tags')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
+
+        Route::delete('{tag}', [TagController::class, 'destroy']);
+    });
+
+
+// =====================================================
+// CLIENTS
+// =====================================================
+
+Route::prefix('clients')
+    ->middleware(['web.session', 'board.access'])
+    ->group(function () {
+
+
+        // История активности клиента
+        Route::get('/{client}/activities', [ClientController::class, 'activities']);
+
+        // Экспорт клиента
+        Route::get('/{client}/export', [ClientController::class, 'export']);
+    });
+
+
+// =====================================================
+// AI — NOTES
+// =====================================================
+
+// =====================================================
+// AI — АНАЛИЗ КЛИЕНТОВ, ЗАДАЧ И ЗАМЕТОК
+// =====================================================
+
+Route::prefix('ai')
+    ->middleware(['web.session', 'throttle:10,1'])
+    ->group(function () {
+
+        // Анализ текста и извлечение клиентов
+        Route::post('/clients/analyze', [
+            AIClientController::class,
+            'analyze',
+        ])->name('ai.clients.analyze');
+
+        // Анализ текста и формирование задачи
+        Route::post('/tasks/analyze', [
+            AIClientController::class,
+            'analyzeTask',
+        ])->name('ai.tasks.analyze');
+
+        // Улучшение заметки
+        Route::post('/notes/improve', [
+            AIClientController::class,
+            'improveNote',
+        ])->name('ai.notes.improve');
+
+    });
+// =====================================================
+// PUSH NOTIFICATIONS
+// =====================================================
+
+Route::prefix('push')
+    ->group(function () {
+
+        Route::post('subscribe', [PushController::class, 'subscribe']);
+
+        Route::get('test', [PushController::class, 'sendTest']);
+    });
+
+
+// =====================================================
+// API TOKEN GENERATION
+// =====================================================
+
+// Выпуск API-токена доступен только владельцу доски
+// или участнику с правом manage_settings.
+
+Route::post('/token', function (Request $request, \App\Services\BoardAccess $access) {
+
     $request->validate([
-        "uuid" => "required"
+        'uuid' => 'required|string|exists:boards,uuid',
     ]);
 
-    $uuid = $request->uuid;
+    $user = $request->user();
 
-    $board = Board::where('uuid', $uuid)->firstOrFail();
+    abort_unless($user, 401);
 
-    $token = 'kb_' . Str::random(40);
+    $board = Board::where('uuid', $request->uuid)->firstOrFail();
 
-    $tokens = ApiToken::query()
-        ->where('board_id', $board->id)
-        ->orderBy("created_at", "asc")
-        ->get();
+    abort_unless(
+        $access->isOwner($board, $user)
+        || in_array(
+            'manage_settings',
+            $access->permissions($board, $user),
+            true
+        ),
+        403,
+        'Только владелец или администратор может выпускать API-токены'
+    );
 
-    /*    $limit = env("APP_TOKENS_LIMIT", 10);
-
-        if (count($tokens)>=$limit)
-        {
-            $tokens[0]->delete();
-        }*/
+    $plainToken = 'kb_' . Str::random(48);
 
     ApiToken::create([
         'board_id' => $board->id,
-        'token' => hash('sha256', $token),
-        'abilities' => json_encode([
+        'token' => hash('sha256', $plainToken),
+        'abilities' => [
             'tasks.read',
             'tasks.write',
-            'comments.write'
-        ])
+            'comments.write',
+        ],
+        'is_active' => true,
     ]);
 
-    return [
-        "token" => $token
-    ];
-});
+    return response()->json([
+        'token' => $plainToken,
+    ]);
 
-// --- Комментарии и вложения (внутренний фронт, без токена) ---
-Route::prefix('task')->group(function () {
-    Route::get('{task}/comments', [TaskCommentController::class, 'index']);
-    Route::post('{task}/comment', [TaskCommentController::class, 'store']);
-    Route::get('{task}/attachments', [TaskAttachmentController::class, 'index']);
-    Route::post('{task}/attachments', [TaskAttachmentController::class, 'store']);
-    Route::delete('{task}/attachments', [TaskAttachmentController::class, 'destroy']);
+})->middleware('auth:sanctum');
 
-    Route::post('/{taskId}/accept', [TaskController::class, 'accept']);
-});
 
-Route::delete('comments/{comment}', [TaskCommentController::class, 'destroy']);
-Route::delete('comments/{comment}/attachment', [TaskCommentController::class, 'deleteAttachment']);
+// =====================================================
+// TASK COMMENTS AND ATTACHMENTS
+// =====================================================
 
-// --- Внешний API (требует токен) ---
-Route::middleware(['api.auth'])
-    ->prefix("v1")
+Route::prefix('task')
+    ->middleware(['web.session', 'board.access'])
     ->group(function () {
-        require_once __DIR__ . "/external-api.php";
+
+        // Комментарии
+        Route::get('{task}/comments', [TaskCommentController::class, 'index']);
+
+        Route::post('{task}/comment', [TaskCommentController::class, 'store']);
+
+        // Вложения
+        Route::get('{task}/attachments', [TaskAttachmentController::class, 'index']);
+
+        Route::post('{task}/attachments', [TaskAttachmentController::class, 'store']);
+
+        Route::delete('{task}/attachments', [TaskAttachmentController::class, 'destroy']);
+
+        // Принятие задачи
+        Route::post('/{taskId}/accept', [TaskController::class, 'accept']);
     });
 
-Route::prefix('test')->group(function () {
-    Route::post('/webhook', [BoardController::class, "testWebhook"]);
-    Route::post('/email', [BoardController::class, "testEmail"]);
-});
+
+// Удаление комментариев
+Route::delete(
+    'comments/{comment}',
+    [TaskCommentController::class, 'destroy']
+)->middleware(['web.session', 'board.access']);
+
+
+// Удаление вложения комментария
+Route::delete(
+    'comments/{comment}/attachment',
+    [TaskCommentController::class, 'deleteAttachment']
+)->middleware(['web.session', 'board.access']);
+
+
+// =====================================================
+// EXTERNAL API
+// =====================================================
+
+Route::middleware(['api.auth'])
+    ->prefix('v1')
+    ->group(function () {
+
+        require_once __DIR__ . '/external-api.php';
+    });
+
+
+// =====================================================
+// TEST WEBHOOKS
+// =====================================================
+
+Route::prefix('test')
+    ->group(function () {
+
+        Route::post('/webhook', [BoardController::class, 'testWebhook']);
+
+        Route::post('/email', [BoardController::class, 'testEmail']);
+    });

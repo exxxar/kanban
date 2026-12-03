@@ -5,37 +5,38 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Board extends Model
 {
     use HasFactory;
 
-    protected $fillable = [
-        'uuid',
-        'title',
-        'description',
-        'config'
-    ];
+    protected $fillable = ['uuid', 'title', 'description', 'config', 'owner_id'];
+    protected $casts = ['config' => 'array'];
+    protected $with = ['columns'];
 
-    protected $casts = [
-        'config' => 'array'
-    ];
+    public function owner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'owner_id');
+    }
 
-    protected $with = ["columns"];
+    public function members(): HasMany
+    {
+        return $this->hasMany(BoardMember::class);
+    }
 
-    public function columns():HasMany
+    public function columns(): HasMany
     {
         return $this->hasMany(Column::class)->orderBy('position');
     }
 
-    public function tasks()
+    public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);
     }
 
-    public function tags()
+    public function tags(): HasMany
     {
         return $this->hasMany(Tag::class);
     }
-
 }

@@ -51,6 +51,13 @@ class ApiController extends Controller
             'client.deal_comment' => 'nullable|string',
             'client.links' => 'nullable|array',
             'client.custom_data' => 'nullable|array',
+
+            'client.client_type' => 'required|in:our_business,placement_copay',
+            'client.client_payment_amount' => 'nullable|numeric|min:0',
+            'client.company_payment_amount' => 'nullable|numeric|min:0',
+            'client.payment_status' => 'required|in:unpaid,pending,partial,paid',
+            'client.contract_status' => 'required|in:not_prepared,sent,signed',
+            'client.act_status' => 'required|in:not_prepared,sent,signed',
         ]);
 
         $board = $request->board;
@@ -101,6 +108,13 @@ class ApiController extends Controller
                 'subtasks' => $validated['subtasks'] ?? [],
                 'custom_data' => $validated['custom_data'] ?? [],
                 'position' => 1,
+
+                'client_type' => $validated['client']['client_type'] ?? 'our_business',
+                'client_payment_amount' => $validated['client']['client_payment_amount'] ?? null,
+                'company_payment_amount' => $validated['client']['company_payment_amount'] ?? null,
+                'payment_status' => $validated['client']['payment_status'] ?? 'unpaid',
+                'contract_status' => $validated['client']['contract_status'] ?? 'not_prepared',
+                'act_status' => $validated['client']['act_status'] ?? 'not_prepared',
             ]);
 
             // Привязываем теги

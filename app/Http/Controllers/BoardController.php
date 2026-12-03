@@ -16,22 +16,20 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class BoardController extends Controller
 {
-
     public function getBoard($uuid)
     {
         $board = Board::where('uuid', $uuid)
-            ->with(['columns.tasks' => function($query) {
+            ->with(['columns.tasks' => function ($query) {
                 $query->orderBy('position');
             }])
             ->firstOrFail();
 
-        // Убеждаемся что config возвращается
         return response()->json([
             'id' => $board->id,
             'uuid' => $board->uuid,
             'title' => $board->title,
-            'config' => $board->config ?? [], // ← ВАЖНО!
-            'columns' => $board->columns
+            'config' => $board->config ?? [],
+            'columns' => $board->columns,
         ]);
     }
 
@@ -39,8 +37,7 @@ class BoardController extends Controller
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
 
-        // Получаем уникальные источники из всех клиентов этой доски
-        $sources = Client::whereHas('task', function($query) use ($board) {
+        $sources = Client::whereHas('task', function ($query) use ($board) {
             $query->where('board_id', $board->id);
         })
             ->whereNotNull('source')
@@ -49,79 +46,75 @@ class BoardController extends Controller
             ->pluck('source')
             ->values();
 
-        return response()->json([
-            'sources' => $sources
-        ]);
+        return response()->json(['sources' => $sources]);
     }
 
     public function show(Request $request, $uuid)
     {
-        $board = Board::where('uuid', $uuid)
-            ->with([
-                'columns' => function ($q) {
-                    $q->withCount('tasks'); // 👈 вот это ключ
-                },
-                'columns.tasks' => function ($q) {
-                    $q->withCount('comments')
-                        ->orderBy('position', 'asc');
-                }
-            ])
-            ->first();
+        $board = Board::where('uuid', $uuid)->first();
+
+        // Если доски ещё нет, создаём её и сразу назначаем владельца.
+        if (!$board) {
+            $board = Board::create([
+                'uuid' => $uuid ?: (string) Str::uuid(),
+                'title' => 'Моя доска',
+                'owner_id' => $request->user()?->id,
+                'description' => 'Личная канбан-доска',
+            ]);
+
+            $defaultColumns = [
+                'Отзывы',
+                'Начисления баллов',
+                'Вопросы',
+                'Конкурсы',
+                'Заказы',
+                'Вывод средств',
+                'Доставка',
+                'Ответы',
+                'Обратная связь',
+            ];
+
+            $board->columns()->create([
+                'title' => 'По умолчанию',
+                'position' => 0,
+                'can_remove' => false,
+                'thread' => 0,
+            ]);
+
+            foreach ($defaultColumns as $index => $title) {
+                $board->columns()->create([
+                    'title' => $title,
+                    'position' => $index + 1,
+                    'thread' => $index + 1,
+                ]);
+            }
+
+            return redirect('/board/' . $board->uuid);
+        }
+
+        // Старые открытые доски без владельца: не назначаем владельца
+        // автоматически при обычном просмотре. Назначение происходит
+        // только при явном переходе к управлению доступом.
+        $board->load([
+            'columns' => function ($query) {
+                $query->withCount('tasks');
+            },
+            'columns.tasks' => function ($query) {
+                $query->withCount('comments')
+                    ->orderBy('position', 'asc');
+            },
+        ]);
 
         $board->columns->each(function ($column) {
-            $column->setRelation(
-                'tasks',
-                $column->tasks->take(5)
-            );
+            $column->setRelation('tasks', $column->tasks->take(5));
         });
 
+        Inertia::share(['board_uuid' => $board->uuid]);
 
-        if (!is_null($board)) {
-            Inertia::share(["board_uuid" => $board->uuid]);
-            return Inertia::render('Board/MainBoard', [
-                'board' => $board,
-                'vapidPublicKey' => config('webpush.vapid.public_key')
-            ]);
-        }
-
-
-        // Создаём новую доску
-        $board = Board::create([
-            'uuid' => Str::uuid(),
-            'title' => 'Моя доска',
-            'description' => 'Личная канбан‑доска'
+        return Inertia::render('Board/MainBoard', [
+            'board' => $board,
+            'vapidPublicKey' => config('webpush.vapid.public_key'),
         ]);
-
-        // Список колонок по умолчанию
-        $defaultColumns = [
-            'Отзывы',
-            'Начисления баллов',
-            'Вопросы',
-            'Конкурсы',
-            'Заказы',
-            'Вывод средств',
-            'Доставка',
-            'Ответы',
-            'Обратная связь'
-        ];
-
-        $board->columns()->create([
-            'title' => 'По умолчанию',
-            'position' => 0,
-            'can_remove' => false,
-            'thread' => 0,
-        ]);
-
-        foreach ($defaultColumns as $index => $title) {
-            $board->columns()->create([
-                'title' => $title,
-                'position' => $index + 1,
-                'thread' => $index + 1
-            ]);
-        }
-
-
-        return redirect('/board/' . $board->uuid);
     }
 
     public function join(Request $request)
@@ -130,103 +123,100 @@ class BoardController extends Controller
 
         $key = trim($request->input('key'));
 
-        if (preg_match('/board\/([a-zA-Z0-9-]{36})/', $key, $m)) {
-            $key = $m[1];
+        if (preg_match('/board\/([a-zA-Z0-9-]{36})/', $key, $matches)) {
+            $key = $matches[1];
         }
+
         $key = substr($key, 0, 36);
 
         $board = Board::where('uuid', $key)->first();
 
         if (!$board) {
-            // Доска не найдена — создаём пустую (без колонок).
-            // Фронтенд сам покажет модалку выбора шаблона.
             $board = Board::create([
-                'uuid'        => $key,
-                'title'       => 'Новая доска',
+                'uuid' => $key,
+                'title' => 'Новая доска',
                 'description' => 'Выберите шаблон',
+                'owner_id' => $request->user()?->id,
             ]);
+        } elseif (!$board->owner_id && !$this->isBoardClosed($board) && $request->user()) {
+            // Для старой открытой доски, созданной через join без владельца,
+            // владелец назначается только если он ещё не определён.
+            $board->owner_id = $request->user()->id;
+            $board->save();
         }
 
         return response()->json([
-            'status'       => 'success',
+            'status' => 'success',
             'redirect_url' => route('board.show', ['uuid' => $board->uuid]),
         ]);
+    }
+
+    private function isBoardClosed(Board $board): bool
+    {
+        return (bool) data_get($board->config ?? [], 'access.closed', false);
     }
 
     public function update(Request $request, $uuid)
     {
         $request->validate([
-            'title' => 'required|string|max:255'
+            'title' => 'required|string|max:255',
         ]);
 
-        $board = Board::where('uuid', $uuid)
-            ->firstOrFail();
-
-        $board->update([
-            'title' => $request->title
-        ]);
-
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+        $board->update(['title' => $request->title]);
 
         return response()->json($board);
     }
 
     public function testWebhook(Request $request)
     {
-
-        $request->validate([
-            "url" => "required"
-        ]);
+        $request->validate(['url' => 'required|url']);
 
         $task = new Task([
             'title' => 'Тестовая задача через маршрут',
             'description' => 'Это описание тестовой задачи для проверки вебхука.',
-            'priority' => 'medium'
+            'priority' => 'medium',
         ]);
 
-        $url = $request->url;
-
-        $data = Http::post($url, [
+        $response = Http::post($request->url, [
             'task_id' => $task->id,
-            'message' => "Сообщение",
-            'sender' => "Отправитель",
-            'payload' => $task->data ?? []
+            'message' => 'Сообщение',
+            'sender' => 'Отправитель',
+            'payload' => $task->data ?? [],
         ]);
 
         return response()->json([
             'status' => 'ok',
             'type' => 'webhook_test',
-            'received' => $data,
-            'message' => 'Webhook успешно получен (заглушка)'
+            'received' => $response,
+            'message' => 'Webhook успешно получен (заглушка)',
         ]);
     }
 
     public function testEmail(Request $request)
     {
-
-        $request->validate([
-            "email" => "required"
-        ]);
+        $request->validate(['email' => 'required|email']);
 
         $task = new Task([
             'title' => 'Тестовая задача через маршрут',
             'description' => 'Это описание тестовой задачи для проверки HTML-шаблона письма.',
-            'priority' => 'medium'
+            'priority' => 'medium',
         ]);
 
-        $recipient = $request->email ?? null;
+        $recipient = $request->email;
 
         try {
             Mail::to($recipient)->send(new TaskCreatedMail($task));
-            $msg = "Письмо успешно отправлено на $recipient! Проверьте Mailpit или вашу почту.";
-        } catch (\Exception $e) {
-            $msg = "Ошибка при отправке: " . $e->getMessage();
+            $message = "Письмо успешно отправлено на {$recipient}! Проверьте Mailpit или вашу почту.";
+        } catch (\Throwable $e) {
+            $message = 'Ошибка при отправке: ' . $e->getMessage();
         }
 
         return response()->json([
             'status' => 'ok',
             'type' => 'email_test',
             'received' => $request->all(),
-            'message' => $msg
+            'message' => $message,
         ]);
     }
 
@@ -237,12 +227,12 @@ class BoardController extends Controller
             'email_for_notification' => 'nullable|email',
             'need_email_notification' => 'boolean',
 
-            'linked_boards' => 'nullable|array', // ← ДОБАВИТЬ
+            'linked_boards' => 'nullable|array',
             'linked_boards.*.url' => 'required|string',
             'linked_boards.*.title' => 'nullable|string',
             'linked_boards.*.uuid' => 'nullable|string',
 
-            'custom_categories'=>'nullable|array',
+            'custom_categories' => 'nullable|array',
             'custom_categories.*.id' => 'nullable|numeric',
             'custom_categories.*.name' => 'required|string',
             'custom_categories.*.key' => 'required|string',
@@ -260,13 +250,11 @@ class BoardController extends Controller
             'custom_fields.*.fields.*.type' => 'required|in:text,number,date,email,url,textarea',
         ]);
 
-        $board = Board::where('uuid', $uuid)
-            ->firstOrFail();
+        $board = Board::where('uuid', $uuid)->firstOrFail();
 
         $board->update([
-            'config' => array_merge($board->config ?? [], $validated)
+            'config' => array_merge($board->config ?? [], $validated),
         ]);
-
 
         return response()->json($board->config);
     }
@@ -277,17 +265,17 @@ class BoardController extends Controller
     }
 
     public function refreshUuid(Request $request, $uuid)
-{
-    $board = Board::where('uuid', $uuid)->firstOrFail();
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
 
-    $newUuid = (string) Str::uuid();
-    $board->uuid = $newUuid;
-    $board->save();
+        $newUuid = (string) Str::uuid();
+        $board->uuid = $newUuid;
+        $board->save();
 
-    return response()->json([
-        'status' => 'success',
-        'new_uuid' => $newUuid,
-        'redirect_url' => "/board/" . $newUuid
-    ]);
-}
+        return response()->json([
+            'status' => 'success',
+            'new_uuid' => $newUuid,
+            'redirect_url' => '/board/' . $newUuid,
+        ]);
+    }
 }

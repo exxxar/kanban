@@ -47,6 +47,15 @@
 
                     <button
                         class="tab-btn"
+                        :class="{ active: tab === 'reminders' }"
+                        @click="tab = 'reminders'"
+                    >
+                        <i class="fa-regular fa-bell me-2"></i>
+                        Напоминания
+                    </button>
+
+                    <button
+                        class="tab-btn"
                         :class="{ active: tab === 'chat' }"
                         @click="tab = 'chat'"
                     >
@@ -270,124 +279,168 @@
                                     </div>
                                 </div>
 
-                                <div class="categories-groups">
-                                    <div
-                                        v-for="(labels, groupName) in labelGroups"
-                                        :key="groupName"
-                                        class="category-group"
-                                        :class="{ collapsed: isGroupCollapsed(groupName) }"
+                                <!-- Управление отображением категорий -->
+                                <div class="category-picker-controls">
+                                    <button
+                                        type="button"
+                                        class="btn-toggle-categories"
+                                        @click="showCategoryPicker = !showCategoryPicker"
                                     >
-                                        <!-- Заголовок группы (кликабельный) -->
-                                        <button
-                                            type="button"
-                                            class="group-header"
-                                            @click="toggleGroup(groupName)"
+                                        <i :class="showCategoryPicker
+            ? 'fa-solid fa-chevron-up'
+            : 'fa-solid fa-tags'">
+                                        </i>
+
+                                        {{ showCategoryPicker
+                                        ? 'Скрыть категории'
+                                        : (local.labels.length ? 'Изменить категории' : 'Выбрать категории')
+                                        }}
+
+                                        <span class="category-total">
+            {{ allCategories.length + customCategories.length - customCategories.length }}
+        </span>
+                                    </button>
+                                </div>
+
+                                <Transition name="group-collapse">
+                                    <div v-if="showCategoryPicker" class="categories-groups">
+
+                                        <!-- Стандартные группы -->
+                                        <div
+                                            v-for="(labels, groupName) in labelGroups"
+                                            :key="groupName"
+                                            class="category-group"
+                                            :class="{ collapsed: isGroupCollapsed(groupName) }"
                                         >
-                                            <div class="group-header-left">
-                                                <i
-                                                    class="fa-solid fa-chevron-down group-chevron"
-                                                    :class="{ rotated: isGroupCollapsed(groupName) }"
-                                                ></i>
-                                                <span class="group-title">{{ groupName }}</span>
-                                                <span class="group-count">
+                                            <button
+                                                type="button"
+                                                class="group-header"
+                                                @click="toggleGroup(groupName)"
+                                            >
+                                                <div class="group-header-left">
+                                                    <i
+                                                        class="fa-solid fa-chevron-down group-chevron"
+                                                        :class="{ rotated: isGroupCollapsed(groupName) }"
+                                                    ></i>
+
+                                                    <span class="group-title">{{ groupName }}</span>
+
+                                                    <span class="group-count">
                         {{ getSelectedCount(labels) }}/{{ labels.length }}
                     </span>
-                                            </div>
-                                            <div class="group-header-right">
-                    <span v-if="getSelectedCount(labels) > 0" class="group-selected-badge">
+                                                </div>
+
+                                                <div class="group-header-right">
+                    <span
+                        v-if="getSelectedCount(labels) > 0"
+                        class="group-selected-badge"
+                    >
                         {{ getSelectedCount(labels) }} выбрано
                     </span>
-                                                <button
-                                                    type="button"
-                                                    class="btn-select-all"
-                                                    @click.stop="toggleSelectAll(labels)"
-                                                    :title="isAllSelected(labels) ? 'Снять все' : 'Выбрать все'"
-                                                >
-                                                    <i :class="isAllSelected(labels) ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle'"></i>
-                                                </button>
-                                            </div>
-                                        </button>
 
-                                        <!-- Содержимое группы (сворачиваемое) -->
-                                        <Transition name="group-collapse">
-                                            <div v-show="!isGroupCollapsed(groupName)" class="group-content">
-                                                <div class="categories-grid">
-                                                    <label
-                                                        v-for="label in labels"
-                                                        :key="label"
-                                                        class="category-badge"
-                                                        :class="{ selected: local.labels.includes(label) }"
+                                                    <button
+                                                        type="button"
+                                                        class="btn-select-all"
+                                                        @click.stop="toggleSelectAll(labels)"
+                                                        :title="isAllSelected(labels) ? 'Снять все' : 'Выбрать все'"
                                                     >
-                                                        <input
-                                                            type="checkbox"
-                                                            class="hidden-checkbox"
-                                                            :value="label"
-                                                            v-model="local.labels"
-                                                        >
-                                                        <i :class="getCategoryIcon(label)" class="category-icon"></i>
-                                                        <span class="category-name">{{ getCategoryLabel(label) }}</span>
-                                                        <i v-if="local.labels.includes(label)" class="fa-solid fa-check category-check"></i>
-                                                    </label>
+                                                        <i :class="isAllSelected(labels)
+                            ? 'fa-solid fa-circle-check'
+                            : 'fa-regular fa-circle'">
+                                                        </i>
+                                                    </button>
                                                 </div>
-                                            </div>
-                                        </Transition>
-                                    </div>
+                                            </button>
 
-                                    <!-- Кастомные категории (если есть) -->
-                                    <div
-                                        v-if="customCategories.length > 0"
-                                        class="category-group"
-                                        :class="{ collapsed: isGroupCollapsed('custom') }"
-                                    >
-                                        <button
-                                            type="button"
-                                            class="group-header"
-                                            @click="toggleGroup('custom')"
+                                            <Transition name="group-collapse">
+                                                <div v-show="!isGroupCollapsed(groupName)" class="group-content">
+                                                    <div class="categories-grid">
+                                                        <label
+                                                            v-for="label in labels"
+                                                            :key="label"
+                                                            class="category-badge"
+                                                            :class="{ selected: local.labels.includes(label) }"
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                class="hidden-checkbox"
+                                                                :value="label"
+                                                                v-model="local.labels"
+                                                            >
+
+                                                            <i :class="getCategoryIcon(label)" class="category-icon"></i>
+                                                            <span class="category-name">
+                                {{ getCategoryLabel(label) }}
+                            </span>
+
+                                                            <i
+                                                                v-if="local.labels.includes(label)"
+                                                                class="fa-solid fa-check category-check"
+                                                            ></i>
+                                                        </label>
+                                                    </div>
+                                                </div>
+                                            </Transition>
+                                        </div>
+
+                                        <!-- Пользовательские категории -->
+                                        <div
+                                            v-if="customCategories.length > 0"
+                                            class="category-group"
+                                            :class="{ collapsed: isGroupCollapsed('custom') }"
                                         >
-                                            <div class="group-header-left">
-                                                <i
-                                                    class="fa-solid fa-chevron-down group-chevron"
-                                                    :class="{ rotated: isGroupCollapsed('custom') }"
-                                                ></i>
-                                                <span class="group-title">
+                                            <button
+                                                type="button"
+                                                class="group-header"
+                                                @click="toggleGroup('custom')"
+                                            >
+                                                <div class="group-header-left">
+                                                    <i
+                                                        class="fa-solid fa-chevron-down group-chevron"
+                                                        :class="{ rotated: isGroupCollapsed('custom') }"
+                                                    ></i>
+
+                                                    <span class="group-title">
                         <i class="fa-solid fa-puzzle-piece"></i>
                         Ваши категории
                     </span>
-                                                <span class="group-count">
+
+                                                    <span class="group-count">
                         {{ getSelectedCount(customCategories.map(c => c.key)) }}/{{ customCategories.length }}
                     </span>
-                                            </div>
-                                            <div class="group-header-right">
-                    <span v-if="getSelectedCount(customCategories.map(c => c.key)) > 0" class="group-selected-badge">
-                        {{ getSelectedCount(customCategories.map(c => c.key)) }} выбрано
-                    </span>
-                                            </div>
-                                        </button>
-
-                                        <Transition name="group-collapse">
-                                            <div v-show="!isGroupCollapsed('custom')" class="group-content">
-                                                <div class="categories-grid">
-                                                    <label
-                                                        v-for="cat in customCategories"
-                                                        :key="cat.id"
-                                                        class="category-badge"
-                                                        :class="{ selected: local.labels.includes(cat.key) }"
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            class="hidden-checkbox"
-                                                            :value="cat.key"
-                                                            v-model="local.labels"
-                                                        >
-                                                        <i :class="cat.icon" class="category-icon"></i>
-                                                        <span class="category-name">{{ cat.name }}</span>
-                                                        <i v-if="local.labels.includes(cat.key)" class="fa-solid fa-check category-check"></i>
-                                                    </label>
                                                 </div>
-                                            </div>
-                                        </Transition>
+                                            </button>
+
+                                            <Transition name="group-collapse">
+                                                <div v-show="!isGroupCollapsed('custom')" class="group-content">
+                                                    <div class="categories-grid">
+                                                        <label
+                                                            v-for="cat in customCategories"
+                                                            :key="cat.id"
+                                                            class="category-badge"
+                                                            :class="{ selected: local.labels.includes(cat.key) }"
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                class="hidden-checkbox"
+                                                                :value="cat.key"
+                                                                v-model="local.labels"
+                                                            >
+
+                                                            <i :class="cat.icon" class="category-icon"></i>
+                                                            <span class="category-name">{{ cat.name }}</span>
+
+                                                            <i
+                                                                v-if="local.labels.includes(cat.key)"
+                                                                class="fa-solid fa-check category-check"
+                                                            ></i>
+                                                        </label>
+                                                    </div>
+                                                </div>
+                                            </Transition>
+                                        </div>
                                     </div>
-                                </div>
+                                </Transition>
                             </div>
                         </div>
 
@@ -477,38 +530,93 @@
                             </div>
                         </div>
 
-                        <!-- СЕКЦИЯ: Вложения и комментарии (только для существующей задачи) -->
+
+                        <!-- ВЛОЖЕНИЯ И КОММЕНТАРИИ -->
                         <template v-if="local.id">
-                            <div class="form-section">
-                                <div class="section-header">
-                                    <div class="section-icon attachments-icon">
-                                        <i class="fa-solid fa-paperclip"></i>
+
+                            <!-- ВЛОЖЕНИЯ -->
+                            <div class="form-section compact-section">
+                                <button
+                                    type="button"
+                                    class="collapsible-section-header"
+                                    :class="{ expanded: showAttachments }"
+                                    @click="showAttachments = !showAttachments"
+                                >
+                                    <div class="collapsible-header-main">
+                                        <div class="section-icon attachments-icon">
+                                            <i class="fa-solid fa-paperclip"></i>
+                                        </div>
+
+                                        <div class="collapsible-header-text">
+                                            <h4 class="section-title">Вложения</h4>
+                                            <p class="section-desc">
+                                                Файлы и документы задачи
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <h4 class="section-title">Вложения</h4>
-                                        <p class="section-desc">Прикрепите файлы к задаче</p>
+
+                                    <div class="collapsible-header-action">
+                                        <span>{{ showAttachments ? 'Свернуть' : 'Открыть' }}</span>
+                                        <i
+                                            class="fa-solid fa-chevron-down collapse-chevron"
+                                            :class="{ rotated: showAttachments }"
+                                        ></i>
                                     </div>
-                                </div>
-                                <TaskAttachmentsUpload
-                                    :taskId="local.id"
-                                    @uploaded="(attachments) => local.attachments = attachments"
-                                />
-                                <TaskAttachmentsList :taskId="local.id" :showDelete="true"/>
+                                </button>
+
+                                <Transition name="group-collapse">
+                                    <div v-if="showAttachments" class="collapsible-section-content">
+                                        <TaskAttachmentsUpload
+                                            :taskId="local.id"
+                                            @uploaded="(attachments) => local.attachments = attachments"
+                                        />
+
+                                        <TaskAttachmentsList
+                                            :taskId="local.id"
+                                            :showDelete="true"
+                                        />
+                                    </div>
+                                </Transition>
                             </div>
 
-                            <div class="form-section">
-                                <div class="section-header">
-                                    <div class="section-icon comments-icon">
-                                        <i class="fa-solid fa-comments"></i>
+                            <!-- КОММЕНТАРИИ -->
+                            <div class="form-section compact-section">
+                                <button
+                                    type="button"
+                                    class="collapsible-section-header"
+                                    :class="{ expanded: showComments }"
+                                    @click="showComments = !showComments"
+                                >
+                                    <div class="collapsible-header-main">
+                                        <div class="section-icon comments-icon">
+                                            <i class="fa-solid fa-comments"></i>
+                                        </div>
+
+                                        <div class="collapsible-header-text">
+                                            <h4 class="section-title">Комментарии</h4>
+                                            <p class="section-desc">
+                                                Обсуждение задачи с командой
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <h4 class="section-title">Комментарии</h4>
-                                        <p class="section-desc">Обсудите задачу с командой</p>
+
+                                    <div class="collapsible-header-action">
+                                        <span>{{ showComments ? 'Свернуть' : 'Открыть' }}</span>
+                                        <i
+                                            class="fa-solid fa-chevron-down collapse-chevron"
+                                            :class="{ rotated: showComments }"
+                                        ></i>
                                     </div>
-                                </div>
-                                <CommentAddForm :taskId="local.id"/>
-                                <CommentsList :taskId="local.id"/>
+                                </button>
+
+                                <Transition name="group-collapse">
+                                    <div v-if="showComments" class="collapsible-section-content">
+                                        <CommentAddForm :taskId="local.id" />
+                                        <CommentsList :taskId="local.id" />
+                                    </div>
+                                </Transition>
                             </div>
+
                         </template>
 
                         <!-- Карточки типов (если редактируем) -->
@@ -521,6 +629,11 @@
                         </template>
 
                     </form>
+
+                    <!-- TAB: НАПОМИНАНИЯ ПО ЗАДАЧЕ -->
+                    <div v-if="task" v-show="tab === 'reminders'" class="task-reminders-tab">
+                        <ClientRemindersPanel :board-uuid="boardUuid" :task="task" @updated="$emit('reminders-updated')" />
+                    </div>
 
                     <!-- TAB: ЧАТ -->
                     <template v-if="task">
@@ -568,6 +681,7 @@ import TaskAttachmentsList from "@/Components/Kanban/Tasks/TaskAttachmentsList.v
 import TaskAttachmentsUpload from "@/Components/Kanban/Tasks/TaskAttachmentsUpload.vue"
 import CardChat from "@/Components/Kanban/Cards/CardChat.vue"
 import CustomFieldsRenderer from '@/Components/Kanban/Support/CustomFieldsRenderer.vue'
+import ClientRemindersPanel from '@/Components/Kanban/Reminders/ClientRemindersPanel.vue'
 
 export default {
     components: {
@@ -581,13 +695,15 @@ export default {
         CommentAddForm,
         TaskAttachmentsList,
         TaskAttachmentsUpload,
-        CardChat
+        CardChat,
+        ClientRemindersPanel
     },
     props: {
         task: Object,
-        columnId: Number
+        columnId: Number,
+        boardUuid: { type: String, required: true }
     },
-    emits: ['close', 'add-task', 'edit-task'],
+    emits: ['close', 'add-task', 'edit-task', 'reminders-updated'],
 
     data() {
         const store = useKanbanStore()
@@ -621,6 +737,11 @@ export default {
             isVisible: false,
             tab: initialTab,
             collapsedGroups: {}, // Состояние свёрнутости групп
+            showCategoryPicker: false,
+
+            showAttachments: false,
+            showComments: false,
+
             labelGroups: {
                 'Разработка': [
                     'development', 'bug', 'enhancement',
@@ -2236,6 +2357,137 @@ export default {
     .tab-btn {
         padding: 8px 16px;
         font-size: 13px;
+    }
+}
+
+/* Управление выбором категорий */
+.category-picker-controls {
+    display: flex;
+    align-items: center;
+    margin-top: 12px;
+}
+
+.btn-toggle-categories {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 14px;
+    border: 1px solid #dbe3f0;
+    border-radius: 9px;
+    background: #f8faff;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .2s ease;
+}
+
+.btn-toggle-categories:hover {
+    background: #eef4ff;
+    border-color: #93b4ef;
+    color: #2563eb;
+}
+
+.category-total {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 20px;
+    background: #e2e8f0;
+    color: #475569;
+    font-size: 11px;
+}
+
+.categories-groups {
+    margin-top: 14px;
+}
+
+/* Компактные сворачиваемые секции */
+.compact-section {
+    margin-bottom: 14px;
+    border: 1px solid #e9edf4;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #fff;
+}
+
+.collapsible-section-header {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 18px;
+    border: none;
+    background: #f8fafc;
+    cursor: pointer;
+    text-align: left;
+    transition: background .2s ease;
+}
+
+.collapsible-section-header:hover,
+.collapsible-section-header.expanded {
+    background: #f1f5fb;
+}
+
+.collapsible-header-main {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+}
+
+.collapsible-header-text {
+    min-width: 0;
+}
+
+.collapsible-header-text .section-title {
+    margin-bottom: 3px;
+}
+
+.collapsible-header-action {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-shrink: 0;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.collapse-chevron {
+    font-size: 12px;
+    transition: transform .2s ease;
+}
+
+.collapse-chevron.rotated {
+    transform: rotate(180deg);
+}
+
+.collapsible-section-content {
+    padding: 18px;
+    border-top: 1px solid #edf0f5;
+}
+
+/* Убираем лишний отступ у вложенных компонентов */
+.collapsible-section-content > *:last-child {
+    margin-bottom: 0;
+}
+
+@media (max-width: 576px) {
+    .collapsible-section-header {
+        padding: 12px;
+    }
+
+    .collapsible-section-content {
+        padding: 12px;
+    }
+
+    .collapsible-header-action span {
+        display: none;
     }
 }
 </style>

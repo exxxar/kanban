@@ -1,0 +1,4604 @@
+
+
+================================================================================
+ФАЙЛ: Api\BoardController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Board;
+use Illuminate\Http\Request;
+
+class BoardController extends Controller
+{
+    public function index(Request $request)
+    {
+        $boards = Board::with(['columns', 'tags'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'boards' => $boards,
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string',
+        ]);
+
+        $board = Board::create([
+            'uuid' => \Str::uuid(),
+            'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
+            'config' => [],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'board' => $board->load(['columns', 'tags']),
+        ], 201);
+    }
+
+    public function show(string $uuid)
+    {
+        $board = Board::where('uuid', $uuid)
+            ->with(['columns.tasks', 'tags'])
+            ->firstOrFail();
+
+        return response()->json([
+            'success' => true,
+            'board' => $board,
+        ]);
+    }
+
+    public function update(Request $request, string $uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        $validated = $request->validate([
+            'title' => 'sometimes|string|max:255',
+            'description' => 'nullable|string',
+        ]);
+
+        $board->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'board' => $board->fresh(),
+        ]);
+    }
+
+    public function destroy(string $uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+        $board->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Board deleted',
+        ]);
+    }
+
+    public function templates()
+    {
+        $templates = config('board_templates');
+
+        return response()->json([
+            'success' => true,
+            'templates' => collect($templates)->map(function ($tpl, $key) {
+                return [
+                    'id' => $key,
+                    'title' => $tpl['title'],
+                    'icon' => $tpl['icon'],
+                ];
+            })->values(),
+        ]);
+    }
+
+    public function applyTemplate(Request $request, string $uuid)
+    {
+        $request->validate(['template' => 'required|string']);
+
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        // Вызываем существующий метод из HomeController
+        app(\App\Http\Controllers\HomeController::class)->applyTemplate($request, $uuid);
+
+        return response()->json([
+            'success' => true,
+            'board' => $board->fresh()->load(['columns.tasks', 'tags']),
+        ]);
+    }
+
+    public function updateConfig(Request $request, string $uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        $board->update([
+            'config' => array_merge($board->config ?? [], $request->all()),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'config' => $board->config,
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Api\ClientController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Task;
+use Illuminate\Http\Request;
+
+class ClientController extends Controller
+{
+    public function show(int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        if (!$task->client) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Client not found',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'client' => $task->client,
+        ]);
+    }
+
+    public function update(Request $request, int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        if (!$task->client) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Client not found',
+            ], 404);
+        }
+
+        $validated = $request->validate([
+            'company_name' => 'sometimes|string|max:255',
+            'contact_person' => 'sometimes|string|max:255',
+            'phone' => 'sometimes|string|max:50',
+            'source' => 'sometimes|string|max:255',
+            'address' => 'nullable|string',
+            'placement_type' => 'sometimes|string|max:255',
+            'cost' => 'sometimes|numeric|min:0',
+            'partner' => 'nullable|string|max:255',
+            'deal_comment' => 'nullable|string',
+            'links' => 'sometimes|array',
+            'custom_data' => 'sometimes|array',
+        ]);
+
+        $task->client->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'client' => $task->client->fresh(),
+        ]);
+    }
+
+    /**
+     * 🆕 Поиск клиента по телефону на доске
+     *
+     * GET /api/v1/boards/{uuid}/clients/search?phone=+79991234567
+     */
+    public function searchByPhone(Request $request, string $boardUuid)
+    {
+        $validated = $request->validate([
+            'phone' => 'required|string|min:10',
+        ]);
+
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        // Нормализуем телефон — оставляем только цифры
+        $searchPhone = preg_replace('/\D/', '', $validated['phone']);
+
+        if (strlen($searchPhone) < 10) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Телефон слишком короткий',
+            ], 422);
+        }
+
+        // Берём последние 10 цифр для сравнения
+        $phoneTail = substr($searchPhone, -10);
+
+        // Ищем задачи-клиенты (type=2) на этой доске
+        $tasks = Task::where('board_id', $board->id)
+            ->where('type', 2) // Только клиенты
+            ->whereHas('client', function ($query) use ($phoneTail) {
+                $query->whereNotNull('phone')
+                    ->where('phone', '!=', '');
+            })
+            ->with('client')
+            ->get();
+
+        // Фильтруем по совпадению последних 10 цифр
+        $matchedClients = $tasks->filter(function ($task) use ($phoneTail) {
+            if (!$task->client || empty($task->client->phone)) {
+                return false;
+            }
+
+            $clientPhone = preg_replace('/\D/', '', $task->client->phone);
+
+            if (strlen($clientPhone) < 10) {
+                return false;
+            }
+
+            return substr($clientPhone, -10) === $phoneTail;
+        });
+
+        // Форматируем результаты
+        $results = $matchedClients->map(function ($task) {
+            return [
+                'task_id' => $task->id,
+                'title' => $task->title,
+                'client' => [
+                    'id' => $task->client->id,
+                    'company_name' => $task->client->company_name,
+                    'contact_person' => $task->client->contact_person,
+                    'phone' => $task->client->phone,
+                    'source' => $task->client->source,
+                    'cost' => $task->client->cost,
+                    'custom_data' => $task->client->custom_data,
+                ],
+                'column_id' => $task->column_id,
+                'created_at' => $task->created_at,
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'query' => $validated['phone'],
+            'normalized' => $searchPhone,
+            'found' => $results->count(),
+            'clients' => $results,
+        ]);
+    }
+
+    /**
+     * 🆕 Поиск клиента по email
+     */
+    public function searchByEmail(Request $request, string $boardUuid)
+    {
+        $validated = $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        $tasks = Task::where('board_id', $board->id)
+            ->where('type', 2)
+            ->whereHas('client', function ($query) use ($validated) {
+                $query->whereJsonContains('custom_data->email', $validated['email']);
+            })
+            ->with('client')
+            ->get();
+
+        $results = $tasks->map(function ($task) {
+            return [
+                'task_id' => $task->id,
+                'title' => $task->title,
+                'client' => [
+                    'id' => $task->client->id,
+                    'company_name' => $task->client->company_name,
+                    'contact_person' => $task->client->contact_person,
+                    'phone' => $task->client->phone,
+                    'custom_data' => $task->client->custom_data,
+                ],
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'query' => $validated['email'],
+            'found' => $results->count(),
+            'clients' => $results,
+        ]);
+    }
+
+    /**
+     * 🆕 Универсальный поиск клиента (телефон, email, имя, компания)
+     */
+    public function search(Request $request, string $boardUuid)
+    {
+        $validated = $request->validate([
+            'query' => 'required|string|min:2',
+        ]);
+
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+        $query = mb_strtolower($validated['query']);
+
+        $tasks = Task::where('board_id', $board->id)
+            ->where('type', 2)
+            ->with('client')
+            ->get();
+
+        // Фильтруем по всем полям
+        $results = $tasks->filter(function ($task) use ($query) {
+            // Поиск по названию задачи
+            if (str_contains(mb_strtolower($task->title ?? ''), $query)) {
+                return true;
+            }
+
+            if (!$task->client) {
+                return false;
+            }
+
+            // Поиск по полям клиента
+            $searchableFields = [
+                $task->client->company_name,
+                $task->client->contact_person,
+                $task->client->phone,
+                $task->client->source,
+                $task->client->address,
+                $task->client->partner,
+            ];
+
+            foreach ($searchableFields as $field) {
+                if ($field && str_contains(mb_strtolower($field), $query)) {
+                    return true;
+                }
+            }
+
+            // Поиск в custom_data
+            if (!empty($task->client->custom_data)) {
+                foreach ($task->client->custom_data as $value) {
+                    if (is_string($value) && str_contains(mb_strtolower($value), $query)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        })->map(function ($task) {
+            return [
+                'task_id' => $task->id,
+                'title' => $task->title,
+                'client' => [
+                    'id' => $task->client->id,
+                    'company_name' => $task->client->company_name,
+                    'contact_person' => $task->client->contact_person,
+                    'phone' => $task->client->phone,
+                    'source' => $task->client->source,
+                    'cost' => $task->client->cost,
+                    'custom_data' => $task->client->custom_data,
+                ],
+                'column_id' => $task->column_id,
+                'created_at' => $task->created_at,
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'query' => $validated['query'],
+            'found' => $results->count(),
+            'clients' => $results,
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Api\ColumnController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Board;
+use App\Models\Column;
+use Illuminate\Http\Request;
+
+class ColumnController extends Controller
+{
+    public function store(Request $request, string $boardUuid)
+    {
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+        ]);
+
+        $maxPosition = $board->columns()->max('position') ?? -1;
+        $maxThread = $board->columns()->max('thread') ?? -1;
+
+        $column = $board->columns()->create([
+            'title' => $validated['title'],
+            'position' => $maxPosition + 1,
+            'thread' => $maxThread + 1,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'column' => $column,
+        ], 201);
+    }
+
+    public function update(Request $request, int $columnId)
+    {
+        $column = Column::findOrFail($columnId);
+
+        $validated = $request->validate([
+            'title' => 'sometimes|string|max:255',
+        ]);
+
+        $column->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'column' => $column->fresh(),
+        ]);
+    }
+
+    public function destroy(int $columnId)
+    {
+        $column = Column::findOrFail($columnId);
+        $column->tasks()->delete();
+        $column->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Column deleted',
+        ]);
+    }
+
+    public function reorder(Request $request, string $boardUuid)
+    {
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        $validated = $request->validate([
+            'order' => 'required|array',
+            'order.*' => 'integer|exists:columns,id',
+        ]);
+
+        foreach ($validated['order'] as $index => $columnId) {
+            Column::where('id', $columnId)
+                ->where('board_id', $board->id)
+                ->update(['position' => $index]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Columns reordered',
+        ]);
+    }
+
+    public function updateNotifications(Request $request, int $columnId)
+    {
+        $column = Column::findOrFail($columnId);
+
+        $column->update([
+            'notifications' => $request->all(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'notifications' => $column->notifications,
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Api\CommentController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Task;
+use App\Models\TaskComment;
+use Illuminate\Http\Request;
+
+class CommentController extends Controller
+{
+    public function index(int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        $comments = $task->comments()
+            ->with('attachments')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'comments' => $comments,
+        ]);
+    }
+
+    public function store(Request $request, int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        $validated = $request->validate([
+            'text' => 'required|string',
+            'author' => 'nullable|string|max:255',
+            'files' => 'nullable|array',
+            'files.*' => 'file|max:10240',
+        ]);
+
+        $comment = $task->comments()->create([
+            'text' => $validated['text'],
+            'author' => $validated['author'] ?? 'API User',
+        ]);
+
+        if ($request->hasFile('files')) {
+            foreach ($request->file('files') as $file) {
+                $path = $file->store('comments', 'public');
+                $comment->attachments()->create([
+                    'name' => $file->getClientOriginalName(),
+                    'path' => $path,
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                ]);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'comment' => $comment->load('attachments'),
+        ], 201);
+    }
+
+    public function update(Request $request, int $commentId)
+    {
+        $comment = TaskComment::findOrFail($commentId);
+
+        $validated = $request->validate([
+            'text' => 'required|string',
+        ]);
+
+        $comment->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'comment' => $comment->fresh(),
+        ]);
+    }
+
+    public function destroy(int $commentId)
+    {
+        $comment = TaskComment::findOrFail($commentId);
+        $comment->attachments()->delete();
+        $comment->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Comment deleted',
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Api\MessageController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\CardMessage;
+use App\Models\Task;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+
+class MessageController extends Controller
+{
+    /**
+     * Получить все сообщения задачи
+     */
+    public function index(int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        $messages = $task->messages()
+            ->orderBy('created_at', 'asc')
+            ->get()
+            ->map(fn($message) => $this->formatMessage($message));
+
+        return response()->json([
+            'success' => true,
+            'messages' => $messages,
+        ]);
+    }
+
+    /**
+     * Отправить сообщение
+     */
+    public function store(Request $request, int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        // === ВАЛИДАЦИЯ ===
+        $validated = $request->validate([
+            'message' => 'nullable|string',
+            'payload' => 'nullable', // Принимаем как есть (строка или массив)
+            'sender_type' => 'required|string',
+            'sender_label' => 'nullable|string',
+            'files' => 'nullable|array',
+            'files.*' => 'file|max:10240',
+        ]);
+
+        // === ДЕКОДИРОВАНИЕ PAYLOAD ===
+        $payload = $this->parsePayload($validated['payload'] ?? []);
+
+        // === СОХРАНЕНИЕ ФАЙЛОВ ===
+        $attachments = [];
+        if ($request->hasFile('files')) {
+            foreach ($request->file('files') as $file) {
+                $path = $file->store('messages', 'public');
+
+                $attachments[] = [
+                    'name' => $file->getClientOriginalName(),
+                    'path' => $path,
+                    'url' => Storage::disk('public')->url($path),
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                ];
+            }
+        }
+
+        // === СОЗДАНИЕ СООБЩЕНИЯ ===
+        $message = $task->messages()->create([
+            'sender_type' => $validated['sender_type'],
+            'sender_label' => $validated['sender_label'] ?? null,
+            'message' => $validated['message'] ?? null,
+            'payload' => $payload,
+            'attachments' => $attachments,
+            'is_read' => false,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $this->formatMessage($message),
+        ], 201);
+    }
+
+    /**
+     * Отметить сообщение как прочитанное
+     */
+    public function markRead(int $messageId)
+    {
+        $message = CardMessage::findOrFail($messageId);
+        $message->update(['is_read' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $this->formatMessage($message->fresh()),
+        ]);
+    }
+
+    /**
+     * Отметить все сообщения задачи как прочитанные
+     */
+    public function markAllRead(int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        $updated = $task->messages()
+            ->where('is_read', false)
+            ->update(['is_read' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Marked {$updated} messages as read",
+            'updated_count' => $updated,
+        ]);
+    }
+
+    /**
+     * Удалить сообщение
+     */
+    public function destroy(int $messageId)
+    {
+        $message = CardMessage::findOrFail($messageId);
+
+        // Удаляем файлы с диска
+        if (!empty($message->attachments)) {
+            foreach ($message->attachments as $attachment) {
+                if (!empty($attachment['path']) && Storage::disk('public')->exists($attachment['path'])) {
+                    Storage::disk('public')->delete($attachment['path']);
+                }
+            }
+        }
+
+        $message->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Message deleted',
+        ]);
+    }
+
+    /**
+     * Обновить сообщение
+     */
+    public function update(Request $request, int $messageId)
+    {
+        $message = CardMessage::findOrFail($messageId);
+
+        $validated = $request->validate([
+            'message' => 'nullable|string',
+            'payload' => 'nullable',
+        ]);
+
+        $data = ['message' => $validated['message'] ?? $message->message];
+
+        if (isset($validated['payload'])) {
+            $data['payload'] = $this->parsePayload($validated['payload']);
+        }
+
+        $message->update($data);
+
+        return response()->json([
+            'success' => true,
+            'message' => $this->formatMessage($message->fresh()),
+        ]);
+    }
+
+    /**
+     * Добавить вложения к существующему сообщению
+     */
+    public function addAttachments(Request $request, int $messageId)
+    {
+        $message = CardMessage::findOrFail($messageId);
+
+        $validated = $request->validate([
+            'files' => 'required|array',
+            'files.*' => 'file|max:10240',
+        ]);
+
+        $attachments = $message->attachments ?? [];
+
+        if ($request->hasFile('files')) {
+            foreach ($request->file('files') as $file) {
+                $path = $file->store('messages', 'public');
+
+                $attachments[] = [
+                    'name' => $file->getClientOriginalName(),
+                    'path' => $path,
+                    'url' => Storage::disk('public')->url($path),
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                ];
+            }
+        }
+
+        $message->update(['attachments' => $attachments]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $this->formatMessage($message->fresh()),
+        ]);
+    }
+
+    /**
+     * Удалить вложение из сообщения
+     */
+    public function removeAttachment(int $messageId, int $attachmentIndex)
+    {
+        $message = CardMessage::findOrFail($messageId);
+        $attachments = $message->attachments ?? [];
+
+        if (!isset($attachments[$attachmentIndex])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Attachment not found',
+            ], 404);
+        }
+
+        // Удаляем файл с диска
+        $attachment = $attachments[$attachmentIndex];
+        if (!empty($attachment['path']) && Storage::disk('public')->exists($attachment['path'])) {
+            Storage::disk('public')->delete($attachment['path']);
+        }
+
+        // Удаляем из массива
+        array_splice($attachments, $attachmentIndex, 1);
+        $message->update(['attachments' => $attachments]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $this->formatMessage($message->fresh()),
+        ]);
+    }
+
+    /**
+     * Парсинг payload из строки или массива
+     */
+    protected function parsePayload($payload): array
+    {
+        if (is_array($payload)) {
+            return $payload;
+        }
+
+        if (is_string($payload)) {
+            $decoded = json_decode($payload, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                return $decoded;
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * Форматирование сообщения для ответа
+     */
+    protected function formatMessage(CardMessage $message): array
+    {
+        $data = $message->toArray();
+
+        // Добавляем URL к вложениям если его нет
+        if (!empty($data['attachments'])) {
+            $data['attachments'] = array_map(function ($attachment) {
+                if (empty($attachment['url']) && !empty($attachment['path'])) {
+                    $attachment['url'] = Storage::disk('public')->url($attachment['path']);
+                }
+                return $attachment;
+            }, $data['attachments']);
+        }
+
+        return $data;
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Api\TagController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Board;
+use App\Models\Tag;
+use App\Models\Task;
+use Illuminate\Http\Request;
+
+class TagController extends Controller
+{
+    public function index(string $boardUuid)
+    {
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        return response()->json([
+            'success' => true,
+            'tags' => $board->tags,
+        ]);
+    }
+
+    public function store(Request $request, string $boardUuid)
+    {
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'color' => 'sometimes|string|max:7',
+        ]);
+
+        $tag = $board->tags()->create([
+            'name' => $validated['name'],
+            'color' => $validated['color'] ?? '#999999',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'tag' => $tag,
+        ], 201);
+    }
+
+    public function update(Request $request, int $tagId)
+    {
+        $tag = Tag::findOrFail($tagId);
+
+        $validated = $request->validate([
+            'name' => 'sometimes|string|max:255',
+            'color' => 'sometimes|string|max:7',
+        ]);
+
+        $tag->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'tag' => $tag->fresh(),
+        ]);
+    }
+
+    public function destroy(int $tagId)
+    {
+        $tag = Tag::findOrFail($tagId);
+        $tag->tasks()->detach();
+        $tag->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Tag deleted',
+        ]);
+    }
+
+    public function attachToTask(Request $request, int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        $validated = $request->validate([
+            'tag_ids' => 'required|array',
+            'tag_ids.*' => 'integer|exists:tags,id',
+        ]);
+
+        $task->tags()->syncWithoutDetaching($validated['tag_ids']);
+
+        return response()->json([
+            'success' => true,
+            'tags' => $task->tags,
+        ]);
+    }
+
+    public function detachFromTask(int $taskId, int $tagId)
+    {
+        $task = Task::findOrFail($taskId);
+        $task->tags()->detach($tagId);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Tag detached',
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Api\TaskController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Board;
+use App\Models\Column;
+use App\Models\Task;
+use Illuminate\Http\Request;
+
+class TaskController extends Controller
+{
+    public function index(Request $request)
+    {
+        $tasks = Task::with(['tags', 'client', 'comments', 'messages'])
+            ->withCount('comments')
+            ->orderBy('created_at', 'desc')
+            ->paginate(50);
+
+        return response()->json([
+            'success' => true,
+            'tasks' => $tasks->items(),
+            'pagination' => [
+                'current_page' => $tasks->currentPage(),
+                'last_page' => $tasks->lastPage(),
+                'total' => $tasks->total(),
+            ],
+        ]);
+    }
+
+    public function indexByBoard(Request $request, string $boardUuid)
+    {
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        $tasks = Task::where('board_id', $board->id)
+            ->with(['tags', 'client', 'comments', 'messages'])
+            ->withCount('comments')
+            ->orderBy('column_id')
+            ->orderBy('position')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'tasks' => $tasks,
+        ]);
+    }
+
+    public function indexByColumn(Request $request, int $columnId)
+    {
+        $tasks = Task::where('column_id', $columnId)
+            ->with(['tags', 'client', 'comments',  'messages'])
+            ->withCount('comments')
+            ->orderBy('position')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'tasks' => $tasks,
+        ]);
+    }
+
+    public function store(Request $request, string $boardUuid)
+    {
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+
+        // Используем существующий метод из ApiController
+        $request->merge(['board_uuid' => $boardUuid]);
+        return app(\App\Http\Controllers\ApiController::class)->create($request);
+    }
+
+    public function show(int $taskId)
+    {
+        $task = Task::with(['tags', 'client', 'comments','messages'])
+            ->withCount('comments')
+            ->findOrFail($taskId);
+
+        return response()->json([
+            'success' => true,
+            'task' => $task,
+        ]);
+    }
+
+    public function update(Request $request, int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+
+        $validated = $request->validate([
+            'title' => 'sometimes|string|max:255',
+            'description' => 'nullable|string',
+            'priority' => 'sometimes|in:low,medium,high',
+            'due_date' => 'nullable|date',
+            'labels' => 'sometimes|array',
+            'tag_ids' => 'sometimes|array',
+            'subtasks' => 'sometimes|array',
+            'custom_data' => 'sometimes|array',
+        ]);
+
+        $task->update($validated);
+
+        if (isset($validated['tag_ids'])) {
+            $task->tags()->sync($validated['tag_ids']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'task' => $task->fresh()->load(['tags', 'client']),
+        ]);
+    }
+
+    public function destroy(int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+        $task->comments()->delete();
+        $task->messages()->delete();
+        $task->client()?->delete();
+        $task->tags()->detach();
+        $task->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Task deleted',
+        ]);
+    }
+
+    public function duplicate(int $taskId)
+    {
+        $task = Task::with(['tags', 'client'])->findOrFail($taskId);
+
+        $newTask = $task->replicate();
+        $newTask->title = $task->title . ' (копия)';
+        $newTask->save();
+
+        if ($task->client) {
+            $newClient = $task->client->replicate();
+            $newClient->task_id = $newTask->id;
+            $newClient->save();
+        }
+
+        $newTask->tags()->attach($task->tags->pluck('id'));
+
+        return response()->json([
+            'success' => true,
+            'task' => $newTask->load(['tags', 'client']),
+        ], 201);
+    }
+
+    public function markViewed(int $taskId)
+    {
+        $task = Task::findOrFail($taskId);
+        $task->update(['last_viewed_at' => now()]);
+
+        return response()->json([
+            'success' => true,
+            'last_viewed_at' => $task->last_viewed_at,
+        ]);
+    }
+
+    public function move(Request $request)
+    {
+        $validated = $request->validate([
+            'task_id' => 'required|integer|exists:tasks,id',
+            'column_id' => 'required|integer|exists:columns,id',
+        ]);
+
+        $task = Task::findOrFail($validated['task_id']);
+        $targetColumn = Column::findOrFail($validated['column_id']);
+
+        $maxPosition = $targetColumn->tasks()->max('position') ?? -1;
+
+        $task->update([
+            'column_id' => $targetColumn->id,
+            'position' => $maxPosition + 1,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'task' => $task->fresh(),
+        ]);
+    }
+
+    public function reorder(Request $request, int $columnId)
+    {
+        $validated = $request->validate([
+            'order' => 'required|array',
+            'order.*' => 'integer|exists:tasks,id',
+        ]);
+
+        foreach ($validated['order'] as $index => $taskId) {
+            Task::where('id', $taskId)
+                ->where('column_id', $columnId)
+                ->update(['position' => $index]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Tasks reordered',
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: ApiController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Events\BoardUpdated;
+use App\Models\Task;
+use App\Models\Client;
+use App\Models\Column;
+use App\Models\Board;
+use App\Models\Tag;
+use App\Models\Comment;
+use App\Models\Attachment;
+use App\Models\Message;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
+use App\Mail\TaskCreatedMail;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
+
+class ApiController extends Controller
+{
+    /**
+     * Создание задачи или клиента
+     */
+    public function create(Request $request)
+    {
+        $validated = $request->validate([
+            'thread' => 'required|integer',
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            'priority' => 'nullable|in:low,medium,high',
+            'type' => 'required|integer|in:1,2,3,4,5,6',
+            'due_date' => 'nullable|date',
+            'labels' => 'nullable|array',
+            'tag_ids' => 'nullable|array',
+            'tag_ids.*' => 'integer|exists:tags,id',
+            'subtasks' => 'nullable|array',
+            'custom_data' => 'nullable|array',
+
+            // Поля клиента (если type=2)
+            'client' => 'nullable|array|required_if:type,2',
+            'client.company_name' => 'nullable|string|max:255',
+            'client.contact_person' => 'nullable|string|max:255',
+            'client.phone' => 'nullable|string|max:50',
+            'client.source' => 'nullable|string|max:255',
+            'client.address' => 'nullable|string',
+            'client.placement_type' => 'nullable|string|max:255',
+            'client.cost' => 'nullable|numeric|min:0',
+            'client.partner' => 'nullable|string|max:255',
+            'client.deal_comment' => 'nullable|string',
+            'client.links' => 'nullable|array',
+            'client.custom_data' => 'nullable|array',
+        ]);
+
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        // Находим колонку по thread
+        $column = Column::where('board_id', $board->id)
+            ->where('thread', $validated['thread'])
+            ->first();
+
+        if (!$column) {
+            $column = Column::where('board_id', $board->id)
+                ->where('thread', 0)
+                ->first();
+
+            if (!$column) {
+                $column = Column::create([
+                    'board_id' => $board->id,
+                    'title' => 'По умолчанию',
+                    'position' => 0,
+                    'thread' => 0,
+                    'can_remove' => false
+                ]);
+            }
+        }
+
+        return DB::transaction(function () use ($board, $column, $validated) {
+            // Сдвигаем позиции существующих задач
+            Task::where('column_id', $column->id)
+                ->increment('position');
+
+            // Создаём задачу
+            $task = Task::create([
+                'board_id' => $board->id,
+                'column_id' => $column->id,
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? '',
+                'priority' => $validated['priority'] ?? 'low',
+                'type' => $validated['type'],
+                'due_date' => $validated['due_date'] ?? null,
+                'labels' => $validated['labels'] ?? [],
+                'subtasks' => $validated['subtasks'] ?? [],
+                'custom_data' => $validated['custom_data'] ?? [],
+                'position' => 1,
+            ]);
+
+            // Привязываем теги
+            if (!empty($validated['tag_ids'])) {
+                $task->tags()->sync($validated['tag_ids']);
+            }
+
+            // Если это клиент (type=2) — создаём связанного клиента
+            if ($validated['type'] === 2 && isset($validated['client'])) {
+                $task->client()->create([
+                    'company_name' => $validated['client']['company_name'] ?? '',
+                    'contact_person' => $validated['client']['contact_person'] ?? '',
+                    'phone' => $validated['client']['phone'] ?? '',
+                    'source' => $validated['client']['source'] ?? '',
+                    'address' => $validated['client']['address'] ?? '',
+                    'placement_type' => $validated['client']['placement_type'] ?? '',
+                    'cost' => $validated['client']['cost'] ?? null,
+                    'partner' => $validated['client']['partner'] ?? '',
+                    'deal_comment' => $validated['client']['deal_comment'] ?? '',
+                    'links' => $validated['client']['links'] ?? [],
+                    'custom_data' => $validated['client']['custom_data'] ?? [],
+                ]);
+            }
+
+            // Загружаем связанные данные
+            $task->load(['tags', 'client']);
+
+            // Отправка email уведомления
+            $this->sendNotificationEmail($board, $task);
+
+            // Событие обновления доски
+            event(new BoardUpdated($board));
+
+            return response()->json([
+                'success' => true,
+                'task' => $task
+            ], 201);
+        });
+    }
+
+    /**
+     * Получение всех задач доски
+     */
+    public function getTasks(Request $request)
+    {
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        $tasks = Task::where('board_id', $board->id)
+            ->with(['tags', 'client', 'comments', 'attachments', 'messages'])
+            ->withCount('comments')
+            ->orderBy('column_id')
+            ->orderBy('position')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'tasks' => $tasks,
+            'count' => $tasks->count()
+        ]);
+    }
+
+    /**
+     * Получение одной задачи
+     */
+    public function getTask(Request $request, $taskId)
+    {
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        $task = Task::where('board_id', $board->id)
+            ->where('id', $taskId)
+            ->with(['tags', 'client', 'comments', 'attachments', 'messages'])
+            ->withCount('comments')
+            ->first();
+
+        if (!$task) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Task not found'
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'task' => $task
+        ]);
+    }
+
+    /**
+     * Получение комментариев задачи
+     */
+    public function comments(Request $request, $taskId)
+    {
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        $task = Task::where('board_id', $board->id)
+            ->where('id', $taskId)
+            ->first();
+
+        if (!$task) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Task not found'
+            ], 404);
+        }
+
+        $comments = $task->comments()
+            ->with('attachments')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'comments' => $comments,
+            'count' => $comments->count()
+        ]);
+    }
+
+    /**
+     * Добавление комментария
+     */
+    public function addComment(Request $request, $taskId)
+    {
+        $validated = $request->validate([
+            'text' => 'required|string',
+            'author' => 'nullable|string|max:255',
+            'files' => 'nullable|array',
+            'files.*' => 'file|max:10240',
+        ]);
+
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        $task = Task::where('board_id', $board->id)
+            ->where('id', $taskId)
+            ->firstOrFail();
+
+        return DB::transaction(function () use ($task, $validated, $request) {
+            // Создаём комментарий
+            $comment = $task->comments()->create([
+                'text' => $validated['text'],
+                'author' => $validated['author'] ?? 'API User',
+            ]);
+
+            // Загружаем файлы
+            if ($request->hasFile('files')) {
+                foreach ($request->file('files') as $file) {
+                    $path = $file->store('comments', 'public');
+
+                    $comment->attachments()->create([
+                        'name' => $file->getClientOriginalName(),
+                        'path' => $path,
+                        'mime' => $file->getMimeType(),
+                        'size' => $file->getSize(),
+                    ]);
+                }
+            }
+
+            $comment->load('attachments');
+
+            return response()->json([
+                'success' => true,
+                'comment' => $comment
+            ], 201);
+        });
+    }
+
+    /**
+     * Получение вложений задачи
+     */
+    public function attachments(Request $request, $taskId)
+    {
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        $task = Task::where('board_id', $board->id)
+            ->where('id', $taskId)
+            ->firstOrFail();
+
+        $attachments = $task->attachments()->get()->map(function ($attachment) {
+            return [
+                'id' => $attachment->id,
+                'name' => $attachment->name,
+                'path' => $attachment->path,
+                'url' => Storage::disk('public')->url($attachment->path),
+                'mime' => $attachment->mime,
+                'size' => $attachment->size,
+                'created_at' => $attachment->created_at,
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'attachments' => $attachments,
+            'count' => $attachments->count()
+        ]);
+    }
+
+    /**
+     * Загрузка вложений к задаче
+     */
+    public function uploadAttachments(Request $request, $taskId)
+    {
+        $validated = $request->validate([
+            'files' => 'required|array',
+            'files.*' => 'file|max:10240',
+        ]);
+
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        $task = Task::where('board_id', $board->id)
+            ->where('id', $taskId)
+            ->firstOrFail();
+
+        $uploadedAttachments = [];
+
+        if ($request->hasFile('files')) {
+            foreach ($request->file('files') as $file) {
+                $path = $file->store('attachments', 'public');
+
+                $attachment = $task->attachments()->create([
+                    'name' => $file->getClientOriginalName(),
+                    'path' => $path,
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                ]);
+
+                $uploadedAttachments[] = [
+                    'id' => $attachment->id,
+                    'name' => $attachment->name,
+                    'path' => $attachment->path,
+                    'url' => Storage::disk('public')->url($attachment->path),
+                    'mime' => $attachment->mime,
+                    'size' => $attachment->size,
+                ];
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'attachments' => $uploadedAttachments,
+            'count' => count($uploadedAttachments)
+        ], 201);
+    }
+
+    /**
+     * Отправка сообщения в чат задачи
+     */
+    public function sendMessage(Request $request, $taskId)
+    {
+        $validated = $request->validate([
+            'message' => 'nullable|string',
+            'payload' => 'nullable|array',
+            'sender_type' => 'required|string',
+            'sender_label' => 'nullable|string',
+            'files' => 'nullable|array',
+            'files.*' => 'file|max:10240',
+        ]);
+
+        $board = $request->board;
+
+        if (!$board) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Board context missing'
+            ], 500);
+        }
+
+        $task = Task::where('board_id', $board->id)
+            ->where('id', $taskId)
+            ->firstOrFail();
+
+        return DB::transaction(function () use ($task, $validated, $request) {
+            // Создаём сообщение
+            $message = $task->messages()->create([
+                'sender_type' => $validated['sender_type'],
+                'sender_label' => $validated['sender_label'] ?? null,
+                'message' => $validated['message'] ?? null,
+                'payload' => $validated['payload'] ?? [],
+                'is_read' => false,
+            ]);
+
+            // Загружаем файлы
+            if ($request->hasFile('files')) {
+                foreach ($request->file('files') as $file) {
+                    $path = $file->store('messages', 'public');
+
+                    $message->attachments()->create([
+                        'name' => $file->getClientOriginalName(),
+                        'path' => $path,
+                        'mime' => $file->getMimeType(),
+                        'size' => $file->getSize(),
+                    ]);
+                }
+            }
+
+            $message->load('attachments');
+
+            // Форматируем вложения для ответа
+            $attachments = $message->attachments->map(function ($a) {
+                return [
+                    'id' => $a->id,
+                    'title' => $a->name,
+                    'url' => Storage::disk('public')->url($a->path),
+                    'mime' => $a->mime,
+                    'size' => $a->size,
+                ];
+            })->toArray();
+
+            return response()->json([
+                'success' => true,
+                'message' => [
+                    'id' => $message->id,
+                    'task_id' => $message->task_id,
+                    'sender_type' => $message->sender_type,
+                    'sender_label' => $message->sender_label,
+                    'message' => $message->message,
+                    'payload' => $message->payload,
+                    'is_read' => $message->is_read,
+                    'attachments' => $attachments,
+                    'created_at' => $message->created_at,
+                ]
+            ], 201);
+        });
+    }
+
+    /**
+     * Отправка email уведомления
+     */
+    private function sendNotificationEmail($board, $task)
+    {
+        $mailTo = $board->config['email_for_notification'] ?? null;
+        $canSendEmailNotification = $board->config['need_email_notification'] ?? false;
+
+        if (!is_null($mailTo) && $canSendEmailNotification) {
+            try {
+                Mail::to($mailTo)->send(new TaskCreatedMail($task));
+            } catch (\Exception $e) {
+                Log::warning('Could not send API task creation email: ' . $e->getMessage());
+            }
+        }
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\AuthenticatedSessionController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
+use App\Providers\RouteServiceProvider;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class AuthenticatedSessionController extends Controller
+{
+    /**
+     * Display the login view.
+     */
+    public function create(): Response
+    {
+        return Inertia::render('Auth/Login', [
+            'canResetPassword' => Route::has('password.request'),
+            'status' => session('status'),
+        ]);
+    }
+
+    /**
+     * Handle an incoming authentication request.
+     */
+    public function store(LoginRequest $request): RedirectResponse
+    {
+        $request->authenticate();
+
+        $request->session()->regenerate();
+
+        return redirect()->intended(RouteServiceProvider::HOME);
+    }
+
+    /**
+     * Destroy an authenticated session.
+     */
+    public function destroy(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+
+        $request->session()->invalidate();
+
+        $request->session()->regenerateToken();
+
+        return redirect('/');
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\ConfirmablePasswordController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Providers\RouteServiceProvider;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class ConfirmablePasswordController extends Controller
+{
+    /**
+     * Show the confirm password view.
+     */
+    public function show(): Response
+    {
+        return Inertia::render('Auth/ConfirmPassword');
+    }
+
+    /**
+     * Confirm the user's password.
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        if (! Auth::guard('web')->validate([
+            'email' => $request->user()->email,
+            'password' => $request->password,
+        ])) {
+            throw ValidationException::withMessages([
+                'password' => __('auth.password'),
+            ]);
+        }
+
+        $request->session()->put('auth.password_confirmed_at', time());
+
+        return redirect()->intended(RouteServiceProvider::HOME);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\EmailVerificationNotificationController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Providers\RouteServiceProvider;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+
+class EmailVerificationNotificationController extends Controller
+{
+    /**
+     * Send a new email verification notification.
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        if ($request->user()->hasVerifiedEmail()) {
+            return redirect()->intended(RouteServiceProvider::HOME);
+        }
+
+        $request->user()->sendEmailVerificationNotification();
+
+        return back()->with('status', 'verification-link-sent');
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\EmailVerificationPromptController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Providers\RouteServiceProvider;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class EmailVerificationPromptController extends Controller
+{
+    /**
+     * Display the email verification prompt.
+     */
+    public function __invoke(Request $request): RedirectResponse|Response
+    {
+        return $request->user()->hasVerifiedEmail()
+                    ? redirect()->intended(RouteServiceProvider::HOME)
+                    : Inertia::render('Auth/VerifyEmail', ['status' => session('status')]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\NewPasswordController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class NewPasswordController extends Controller
+{
+    /**
+     * Display the password reset view.
+     */
+    public function create(Request $request): Response
+    {
+        return Inertia::render('Auth/ResetPassword', [
+            'email' => $request->email,
+            'token' => $request->route('token'),
+        ]);
+    }
+
+    /**
+     * Handle an incoming new password request.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'token' => 'required',
+            'email' => 'required|email',
+            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+        ]);
+
+        // Here we will attempt to reset the user's password. If it is successful we
+        // will update the password on an actual user model and persist it to the
+        // database. Otherwise we will parse the error and return the response.
+        $status = Password::reset(
+            $request->only('email', 'password', 'password_confirmation', 'token'),
+            function ($user) use ($request) {
+                $user->forceFill([
+                    'password' => Hash::make($request->password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                event(new PasswordReset($user));
+            }
+        );
+
+        // If the password was successfully reset, we will redirect the user back to
+        // the application's home authenticated view. If there is an error we can
+        // redirect them back to where they came from with their error message.
+        if ($status == Password::PASSWORD_RESET) {
+            return redirect()->route('login')->with('status', __($status));
+        }
+
+        throw ValidationException::withMessages([
+            'email' => [trans($status)],
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\PasswordController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
+
+class PasswordController extends Controller
+{
+    /**
+     * Update the user's password.
+     */
+    public function update(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', Password::defaults(), 'confirmed'],
+        ]);
+
+        $request->user()->update([
+            'password' => Hash::make($validated['password']),
+        ]);
+
+        return back();
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\PasswordResetLinkController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class PasswordResetLinkController extends Controller
+{
+    /**
+     * Display the password reset link request view.
+     */
+    public function create(): Response
+    {
+        return Inertia::render('Auth/ForgotPassword', [
+            'status' => session('status'),
+        ]);
+    }
+
+    /**
+     * Handle an incoming password reset link request.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        // We will send the password reset link to this user. Once we have attempted
+        // to send the link, we will examine the response then see the message we
+        // need to show to the user. Finally, we'll send out a proper response.
+        $status = Password::sendResetLink(
+            $request->only('email')
+        );
+
+        if ($status == Password::RESET_LINK_SENT) {
+            return back()->with('status', __($status));
+        }
+
+        throw ValidationException::withMessages([
+            'email' => [trans($status)],
+        ]);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\RegisteredUserController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Providers\RouteServiceProvider;
+use Illuminate\Auth\Events\Registered;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class RegisteredUserController extends Controller
+{
+    /**
+     * Display the registration view.
+     */
+    public function create(): Response
+    {
+        return Inertia::render('Auth/Register');
+    }
+
+    /**
+     * Handle an incoming registration request.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|string|lowercase|email|max:255|unique:'.User::class,
+            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+        ]);
+
+        $user = User::create([
+            'name' => $request->name,
+            'email' => $request->email,
+            'password' => Hash::make($request->password),
+        ]);
+
+        event(new Registered($user));
+
+        Auth::login($user);
+
+        return redirect(RouteServiceProvider::HOME);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: Auth\VerifyEmailController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Providers\RouteServiceProvider;
+use Illuminate\Auth\Events\Verified;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
+use Illuminate\Http\RedirectResponse;
+
+class VerifyEmailController extends Controller
+{
+    /**
+     * Mark the authenticated user's email address as verified.
+     */
+    public function __invoke(EmailVerificationRequest $request): RedirectResponse
+    {
+        if ($request->user()->hasVerifiedEmail()) {
+            return redirect()->intended(RouteServiceProvider::HOME.'?verified=1');
+        }
+
+        if ($request->user()->markEmailAsVerified()) {
+            event(new Verified($request->user()));
+        }
+
+        return redirect()->intended(RouteServiceProvider::HOME.'?verified=1');
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: BoardController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exports\BoardExport;
+use App\Mail\TaskCreatedMail;
+use App\Models\Board;
+use App\Models\Client;
+use App\Models\Task;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Maatwebsite\Excel\Facades\Excel;
+
+class BoardController extends Controller
+{
+
+    public function getBoard($uuid)
+    {
+        $board = Board::where('uuid', $uuid)
+            ->with(['columns.tasks' => function($query) {
+                $query->orderBy('position');
+            }])
+            ->firstOrFail();
+
+        // Убеждаемся что config возвращается
+        return response()->json([
+            'id' => $board->id,
+            'uuid' => $board->uuid,
+            'title' => $board->title,
+            'config' => $board->config ?? [], // ← ВАЖНО!
+            'columns' => $board->columns
+        ]);
+    }
+
+    public function getLeadSources($uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        // Получаем уникальные источники из всех клиентов этой доски
+        $sources = Client::whereHas('task', function($query) use ($board) {
+            $query->where('board_id', $board->id);
+        })
+            ->whereNotNull('source')
+            ->where('source', '!=', '')
+            ->distinct()
+            ->pluck('source')
+            ->values();
+
+        return response()->json([
+            'sources' => $sources
+        ]);
+    }
+
+    public function show(Request $request, $uuid)
+    {
+        $board = Board::where('uuid', $uuid)
+            ->with([
+                'columns' => function ($q) {
+                    $q->withCount('tasks'); // 👈 вот это ключ
+                },
+                'columns.tasks' => function ($q) {
+                    $q->withCount('comments')
+                        ->orderBy('position', 'asc');
+                }
+            ])
+            ->first();
+
+        $board->columns->each(function ($column) {
+            $column->setRelation(
+                'tasks',
+                $column->tasks->take(5)
+            );
+        });
+
+
+        if (!is_null($board)) {
+            Inertia::share(["board_uuid" => $board->uuid]);
+            return Inertia::render('Board/MainBoard', [
+                'board' => $board,
+                'vapidPublicKey' => config('webpush.vapid.public_key')
+            ]);
+        }
+
+
+        // Создаём новую доску
+        $board = Board::create([
+            'uuid' => Str::uuid(),
+            'title' => 'Моя доска',
+            'description' => 'Личная канбан‑доска'
+        ]);
+
+        // Список колонок по умолчанию
+        $defaultColumns = [
+            'Отзывы',
+            'Начисления баллов',
+            'Вопросы',
+            'Конкурсы',
+            'Заказы',
+            'Вывод средств',
+            'Доставка',
+            'Ответы',
+            'Обратная связь'
+        ];
+
+        $board->columns()->create([
+            'title' => 'По умолчанию',
+            'position' => 0,
+            'can_remove' => false,
+            'thread' => 0,
+        ]);
+
+        foreach ($defaultColumns as $index => $title) {
+            $board->columns()->create([
+                'title' => $title,
+                'position' => $index + 1,
+                'thread' => $index + 1
+            ]);
+        }
+
+
+        return redirect('/board/' . $board->uuid);
+    }
+
+    public function join(Request $request)
+    {
+        $request->validate(['key' => 'required|string|max:512']);
+
+        $key = trim($request->input('key'));
+
+        if (preg_match('/board\/([a-zA-Z0-9-]{36})/', $key, $m)) {
+            $key = $m[1];
+        }
+        $key = substr($key, 0, 36);
+
+        $board = Board::where('uuid', $key)->first();
+
+        if (!$board) {
+            // Доска не найдена — создаём пустую (без колонок).
+            // Фронтенд сам покажет модалку выбора шаблона.
+            $board = Board::create([
+                'uuid'        => $key,
+                'title'       => 'Новая доска',
+                'description' => 'Выберите шаблон',
+            ]);
+        }
+
+        return response()->json([
+            'status'       => 'success',
+            'redirect_url' => route('board.show', ['uuid' => $board->uuid]),
+        ]);
+    }
+
+    public function update(Request $request, $uuid)
+    {
+        $request->validate([
+            'title' => 'required|string|max:255'
+        ]);
+
+        $board = Board::where('uuid', $uuid)
+            ->firstOrFail();
+
+        $board->update([
+            'title' => $request->title
+        ]);
+
+
+        return response()->json($board);
+    }
+
+    public function testWebhook(Request $request)
+    {
+
+        $request->validate([
+            "url" => "required"
+        ]);
+
+        $task = new Task([
+            'title' => 'Тестовая задача через маршрут',
+            'description' => 'Это описание тестовой задачи для проверки вебхука.',
+            'priority' => 'medium'
+        ]);
+
+        $url = $request->url;
+
+        $data = Http::post($url, [
+            'task_id' => $task->id,
+            'message' => "Сообщение",
+            'sender' => "Отправитель",
+            'payload' => $task->data ?? []
+        ]);
+
+        return response()->json([
+            'status' => 'ok',
+            'type' => 'webhook_test',
+            'received' => $data,
+            'message' => 'Webhook успешно получен (заглушка)'
+        ]);
+    }
+
+    public function testEmail(Request $request)
+    {
+
+        $request->validate([
+            "email" => "required"
+        ]);
+
+        $task = new Task([
+            'title' => 'Тестовая задача через маршрут',
+            'description' => 'Это описание тестовой задачи для проверки HTML-шаблона письма.',
+            'priority' => 'medium'
+        ]);
+
+        $recipient = $request->email ?? null;
+
+        try {
+            Mail::to($recipient)->send(new TaskCreatedMail($task));
+            $msg = "Письмо успешно отправлено на $recipient! Проверьте Mailpit или вашу почту.";
+        } catch (\Exception $e) {
+            $msg = "Ошибка при отправке: " . $e->getMessage();
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'type' => 'email_test',
+            'received' => $request->all(),
+            'message' => $msg
+        ]);
+    }
+
+    public function setConfig(Request $request, $uuid)
+    {
+        $validated = $request->validate([
+            'webhook_url' => 'nullable|url',
+            'email_for_notification' => 'nullable|email',
+            'need_email_notification' => 'boolean',
+
+            'linked_boards' => 'nullable|array', // ← ДОБАВИТЬ
+            'linked_boards.*.url' => 'required|string',
+            'linked_boards.*.title' => 'nullable|string',
+            'linked_boards.*.uuid' => 'nullable|string',
+
+            'custom_categories'=>'nullable|array',
+            'custom_categories.*.id' => 'nullable|numeric',
+            'custom_categories.*.name' => 'required|string',
+            'custom_categories.*.key' => 'required|string',
+            'custom_categories.*.icon' => 'nullable|string',
+
+            'custom_fields' => 'nullable|array',
+            'custom_fields.*.id' => 'nullable|numeric',
+            'custom_fields.*.title' => 'required|string',
+            'custom_fields.*.icon' => 'nullable|string',
+            'custom_fields.*.color' => 'nullable|string',
+            'custom_fields.*.target' => 'required|in:task,client',
+            'custom_fields.*.fields' => 'nullable|array',
+            'custom_fields.*.fields.*.label' => 'required|string',
+            'custom_fields.*.fields.*.name' => 'required|string|regex:/^[a-z0-9_]+$/',
+            'custom_fields.*.fields.*.type' => 'required|in:text,number,date,email,url,textarea',
+        ]);
+
+        $board = Board::where('uuid', $uuid)
+            ->firstOrFail();
+
+        $board->update([
+            'config' => array_merge($board->config ?? [], $validated)
+        ]);
+
+
+        return response()->json($board->config);
+    }
+
+    public function export(Board $board)
+    {
+        return Excel::download(new BoardExport($board), "board_{$board->id}.xlsx");
+    }
+
+    public function refreshUuid(Request $request, $uuid)
+{
+    $board = Board::where('uuid', $uuid)->firstOrFail();
+
+    $newUuid = (string) Str::uuid();
+    $board->uuid = $newUuid;
+    $board->save();
+
+    return response()->json([
+        'status' => 'success',
+        'new_uuid' => $newUuid,
+        'redirect_url' => "/board/" . $newUuid
+    ]);
+}
+}
+
+
+
+================================================================================
+ФАЙЛ: ChatController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use App\Models\CardMessage;
+use App\Models\Task;
+use App\Models\Board;
+use Illuminate\Support\Facades\Http;
+
+class ChatController extends Controller
+{
+    // Получить все сообщения по карточке
+    public function index($taskId)
+    {
+        return response()->json(
+            CardMessage::where('task_id', $taskId)
+                ->orderBy('created_at')
+                ->get()
+        );
+    }
+
+    // Отправить сообщение (менеджер → внешний пользователь)
+    public function store(Request $request, $taskId)
+    {
+        $validated = $request->validate([
+            'message' => 'required|string',
+        ]);
+
+        $task = Task::query()
+            ->where("id", $taskId)
+            ->firstOrFail();
+
+        $message = CardMessage::create([
+            'task_id' => $taskId,
+            'sender_type' => 'manager',
+            'sender_label' => auth()->user()->name ?? 'Менеджер',
+            'message' => $validated['message'],
+        ]);
+
+        $board = $request->board;
+
+        // Отправка на webhook, если указан
+        if (!empty($board->config['webhook_url'])) {
+            Http::post($board->config['webhook_url'], [
+                'task_id' => $taskId,
+                'message' => $message->message,
+                'sender' => $message->sender_label,
+                'payload' => $task->data ?? []
+            ]);
+        }
+
+        return response()->json($message);
+    }
+
+    // Пометить сообщение как прочитанное
+    public function markRead($messageId)
+    {
+        $message = CardMessage::query()
+            ->where("id", $messageId)
+            ->firstOrFail();
+
+        $message->update(['is_read' => true]);
+        return response()->json($message);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: ClientController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exports\ClientExport;
+use App\Models\Client;
+use Illuminate\Http\Request;
+use Maatwebsite\Excel\Facades\Excel;
+
+class ClientController extends Controller
+{
+    /**
+     * Display a listing of the resource.
+     */
+    public function index()
+    {
+        //
+    }
+
+    /**
+     * Show the form for creating a new resource.
+     */
+    public function create()
+    {
+        //
+    }
+
+    /**
+     * Store a newly created resource in storage.
+     */
+    public function store(Request $request)
+    {
+        //
+    }
+
+    /**
+     * Display the specified resource.
+     */
+    public function show(Client $client)
+    {
+        //
+    }
+
+    /**
+     * Show the form for editing the specified resource.
+     */
+    public function edit(Client $client)
+    {
+        //
+    }
+
+    /**
+     * Update the specified resource in storage.
+     */
+    public function update(Request $request, Client $client)
+    {
+        //
+    }
+
+    /**
+     * Remove the specified resource from storage.
+     */
+    public function destroy(Client $client)
+    {
+        //
+    }
+
+    public function activities($clientId)
+    {
+        $client = Client::findOrFail($clientId);
+
+        $activities = $client->activities()
+            ->orderBy('created_at', 'desc')
+            ->paginate(50);
+
+        return response()->json($activities);
+    }
+
+    public function export($clientId)
+    {
+        $client = Client::with('task')->findOrFail($clientId);
+
+        $filename = 'client_' . $client->id . '_' . now()->format('Y-m-d_H-i') . '.xlsx';
+
+        return Excel::download(new ClientExport($client), $filename);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: ColumnController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Board;
+use Illuminate\Http\Request;
+
+class ColumnController extends Controller
+{
+    public function reorder(Request $request, $uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        $request->validate([
+            'order' => 'required|array',
+            'order.*' => 'integer'
+        ]);
+
+        foreach ($request->order as $position => $columnId) {
+            \App\Models\Column::where('id', $columnId)
+                ->where('board_id', $board->id)
+                ->update(['position' => $position]);
+        }
+
+        return response()->json(['status' => 'ok']);
+    }
+
+}
+
+
+
+================================================================================
+ФАЙЛ: Controller.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Foundation\Validation\ValidatesRequests;
+use Illuminate\Routing\Controller as BaseController;
+
+class Controller extends BaseController
+{
+    use AuthorizesRequests, ValidatesRequests;
+}
+
+
+
+================================================================================
+ФАЙЛ: HomeController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Board;
+use App\Models\Column;
+use App\Models\Task;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Http\Request;
+
+class HomeController extends Controller
+{
+    public function index(Request $request)
+    {
+        if ($request->has('new')) {
+            $request->session()->forget('board_uuid');
+        }
+
+        // Если доска уже есть — отправляем туда
+        if ($request->session()->has('board_uuid')) {
+            $uuid = $request->session()->get('board_uuid');
+            $board = Board::query()
+                ->where("uuid", $uuid)
+                ->first();
+
+            if (!is_null($board))
+                return redirect('/board/' . $uuid);
+        }
+
+        // Создаём пустую доску
+        $board = Board::create([
+            'uuid' => Str::uuid(),
+            'title' => 'Новая доска',
+            'description' => 'Выберите шаблон'
+        ]);
+
+        // Сохраняем UUID в сессию
+        $request->session()->put('board_uuid', $board->uuid);
+
+        return redirect('/board/' . $board->uuid);
+    }
+
+    public function chooseTemplate()
+    {
+        $templates = config('board_templates');
+
+        return response()->json(
+            collect($templates)->map(function ($tpl, $key) {
+                $hasGeneration = isset($tpl['generate']);
+
+                $generationInfo = null;
+                if ($hasGeneration) {
+                    $generationInfo = [
+                        'columns' => count($tpl['columns'] ?? []),
+                        'tasksRange' => $tpl['generate']['tasks_per_column'] ?? [0, 0],
+                        'clients' => $tpl['generate']['client_ratio'] ?? 0,
+                    ];
+                }
+
+                return [
+                    'id' => $key,
+                    'title' => $tpl['title'],
+                    'icon' => $tpl['icon'],
+                    'hasGeneration' => $hasGeneration,
+                    'generationInfo' => $generationInfo,
+                ];
+            })->values()
+        );
+    }
+
+
+    public function applyTemplate(Request $request, $uuid)
+    {
+        $request->validate([
+            'template' => 'required|string'
+        ]);
+
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+        $templates = config('board_templates');
+
+        if (!isset($templates[$request->template])) {
+            return response()->json(['error' => 'Template not found'], 404);
+        }
+
+        $tpl = $templates[$request->template];
+
+        // === ПРИМЕНЕНИЕ КОНФИГА ДОСКИ ===
+        if (!empty($tpl['config'])) {
+            $this->applyBoardConfig($board, $tpl['config']);
+        }
+
+        // === СОЗДАНИЕ КОЛОНОК ===
+        $createdColumns = [];
+
+        foreach ($tpl['columns'] as $index => $title) {
+            $column = $board->columns()->create([
+                'title' => $title,
+                'position' => $index,
+                'thread' => $index,
+            ]);
+
+            $createdColumns[$title] = $column;
+        }
+
+        // === ГЕНЕРАЦИЯ ЗАДАЧ И КЛИЕНТОВ ===
+        if (!empty($tpl['generate'])) {
+            $this->generateTasks($board, $createdColumns, $tpl['generate']);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'board' => $board->fresh()->load('columns.tasks')
+        ]);
+    }
+
+    /**
+     * Применение конфига доски из шаблона
+     */
+    private function applyBoardConfig(Board $board, array $config)
+    {
+        $validated = [];
+
+        // === CUSTOM FIELDS ===
+        if (!empty($config['custom_fields'])) {
+            $validated['custom_fields'] = [];
+
+            foreach ($config['custom_fields'] as $section) {
+                $validatedSection = [
+                    'id' => $section['id'] ?? uniqid(),
+                    'title' => $section['title'] ?? 'Секция',
+                    'icon' => $section['icon'] ?? 'fa-solid fa-puzzle-piece',
+                    'color' => $section['color'] ?? '#667eea',
+                    'target' => $section['target'] ?? 'task',
+                    'fields' => [],
+                ];
+
+                if (!empty($section['fields'])) {
+                    foreach ($section['fields'] as $field) {
+                        $validatedSection['fields'][] = [
+                            'label' => $field['label'] ?? 'Поле',
+                            'name' => $field['name'] ?? 'field_' . uniqid(),
+                            'type' => $field['type'] ?? 'text',
+                        ];
+                    }
+                }
+
+                $validated['custom_fields'][] = $validatedSection;
+            }
+        }
+
+        // === CUSTOM CATEGORIES ===
+        if (!empty($config['custom_categories'])) {
+            $validated['custom_categories'] = [];
+
+            foreach ($config['custom_categories'] as $category) {
+                $validated['custom_categories'][] = [
+                    'id' => $category['id'] ?? uniqid(),
+                    'name' => $category['name'] ?? 'Категория',
+                    'key' => $category['key'] ?? 'category_' . uniqid(),
+                    'icon' => $category['icon'] ?? 'fa-solid fa-tag',
+                ];
+            }
+        }
+
+        // === WEBHOOK ===
+        if (isset($config['webhook_url'])) {
+            $validated['webhook_url'] = $config['webhook_url'];
+        }
+
+        // === EMAIL ===
+        if (isset($config['email_for_notification'])) {
+            $validated['email_for_notification'] = $config['email_for_notification'];
+            $validated['need_email_notification'] = $config['need_email_notification'] ?? false;
+        }
+
+        // === LINKED BOARDS ===
+        if (!empty($config['linked_boards'])) {
+            $validated['linked_boards'] = [];
+
+            foreach ($config['linked_boards'] as $linkedBoard) {
+                $validated['linked_boards'][] = [
+                    'url' => $linkedBoard['url'] ?? '',
+                    'title' => $linkedBoard['title'] ?? '',
+                    'uuid' => $linkedBoard['uuid'] ?? null,
+                ];
+            }
+        }
+
+        // === СОХРАНЕНИЕ ===
+        if (!empty($validated)) {
+            $board->update([
+                'config' => array_merge($board->config ?? [], $validated)
+            ]);
+        }
+    }
+
+    private function generateTasks(Board $board, array $columns, array $gen)
+    {
+        [$min, $max] = $gen['tasks_per_column'] ?? [2, 5];
+
+        $clientRatio = $gen['client_ratio'] ?? 0;
+        if (!empty($gen['clients']) && !isset($gen['client_ratio'])) {
+            $clientRatio = 100;
+        }
+
+        foreach ($columns as $columnTitle => $column) {
+            $config = $gen['columns'][$columnTitle] ?? [];
+            $count = rand($min, $max);
+
+            for ($i = 0; $i < $count; $i++) {
+                $n = rand(1000, 9999);
+
+                // Title
+                $titleTpl = $this->safeRandom($config['titles'] ?? ['Задача #{n}']);
+                $title = str_replace('{n}', $n, $titleTpl);
+
+                // Description
+                $description = $this->safeRandom($config['descriptions'] ?? [null]);
+
+                // Labels — ограничиваем количеством доступных
+                $labelsPool = $gen['labels'] ?? [];
+                $labelsCount = min(rand(0, 2), count($labelsPool));
+                $labels = collect($labelsPool)
+                    ->random($labelsCount)
+                    ->values()
+                    ->toArray();
+
+                // Subtasks
+                $subtasks = collect($config['subtasks'] ?? [])
+                    ->map(fn($s) => [
+                        'text' => $s,
+                        'done' => (bool)rand(0, 1),
+                    ])
+                    ->toArray();
+
+                // Attachments
+                $attachments = rand(0, 1) ? ($gen['attachments'] ?? []) : [];
+
+                // Custom data
+                $data = [];
+                if (!empty($config['data'])) {
+                    foreach ($config['data'] as $key => $values) {
+                        $data[$key] = $this->safeRandom($values);
+                    }
+                }
+
+                // Определение типа карточки
+                $shouldBeClient = rand(1, 100) <= $clientRatio;
+
+                if ($shouldBeClient) {
+                    $task = $this->createClientTask($board, $column, $title, $description, $labels, $subtasks, $gen);
+                } else {
+                    $task = $column->tasks()->create([
+                        'title' => $title,
+                        'description' => $description,
+                        'priority' => $this->safeRandom($gen['priorities'] ?? ['low']),
+                        'type' => 1,
+                        'labels' => $labels,
+                        'subtasks' => $subtasks,
+                        'attachments' => $attachments,
+                        'data' => $data,
+                        'custom_data' => [],
+                        'position' => $i,
+                        'board_id' => $board->id,
+                        'due_date' => now()->addDays(rand(0, 5)),
+                        'last_viewed_at' => now()->subMinutes(rand(0, 500)),
+                    ]);
+                }
+
+                // Сообщения
+                if (!empty($config['messages'])) {
+                    $this->generateMessages($task, $columnTitle);
+                }
+            }
+        }
+    }
+
+    /**
+     * Безопасный random — не запрашивает больше элементов, чем есть
+     */
+    private function safeRandom(array $items)
+    {
+        if (empty($items)) return null;
+
+        return collect($items)->random(1)->first();
+    }
+
+    private function createClientTask(Board $board, Column $column, string $title, ?string $description, array $labels, array $subtasks, array $gen)
+    {
+        $faker = \Faker\Factory::create('ru_RU');
+
+        $companyName = $faker->company();
+        $contactPerson = $faker->name();
+        $phone = '+7' . $faker->numerify('9#########');
+        $source = $this->safeRandom($gen['client_sources'] ?? ['Сайт']);
+        $service = $this->safeRandom($gen['client_services'] ?? ['Стандарт']);
+        $cost = rand(5, 200) * 1000;
+
+        $clientCustomData = $this->generateClientCustomData($board);
+
+        $task = $column->tasks()->create([
+            'title' => $title ?: $companyName,
+            'description' => $description ?? "Клиент: {$companyName}",
+            'priority' => $this->safeRandom($gen['priorities'] ?? ['low']),
+            'type' => 2,
+            'labels' => array_unique(array_merge($labels, ['client'])),
+            'subtasks' => $subtasks,
+            'custom_data' => [],
+            'position' => $column->tasks()->count(),
+            'board_id' => $board->id,
+            'due_date' => now()->addDays(rand(1, 14)),
+            'last_viewed_at' => now()->subMinutes(rand(0, 500)),
+        ]);
+
+        $task->client()->create([
+            'company_name' => $companyName,
+            'contact_person' => $contactPerson,
+            'phone' => $phone,
+            'source' => $source,
+            'address' => $faker->address(),
+            'placement_type' => $service,
+            'cost' => $cost,
+            'partner' => rand(0, 1) ? $faker->name() : null,
+            'deal_comment' => rand(0, 1) ? $faker->sentence(10) : null,
+            'links' => rand(0, 1) ? [
+                ['url' => 'https://' . $faker->domainName(), 'title' => 'Сайт компании'],
+            ] : [],
+            'custom_data' => $clientCustomData,
+        ]);
+
+        return $task;
+    }
+    /**
+     * Генерация кастомных данных клиента из конфига доски
+     */
+    private function generateClientCustomData(Board $board): array
+    {
+        $customData = [];
+        $customFields = $board->config['custom_fields'] ?? [];
+
+        foreach ($customFields as $section) {
+            if (($section['target'] ?? '') !== 'client') continue;
+
+            foreach ($section['fields'] ?? [] as $field) {
+                $name = $field['name'] ?? '';
+                $type = $field['type'] ?? 'text';
+
+                if (!$name) continue;
+
+                $customData[$name] = $this->generateFieldValue($type);
+            }
+        }
+
+        return $customData;
+    }
+
+    /**
+     * Генерация значения поля по типу
+     */
+    private function generateFieldValue(string $type)
+    {
+        $faker = \Faker\Factory::create('ru_RU');
+
+        return match ($type) {
+            'text' => $faker->words(3, true),
+            'number' => rand(100, 100000),
+            'date' => now()->addDays(rand(1, 60))->format('Y-m-d'),
+            'email' => $faker->safeEmail(),
+            'url' => 'https://' . $faker->domainName(),
+            'textarea' => $faker->paragraphs(2, true),
+            default => null,
+        };
+    }
+
+    /**
+     * Генерация сообщений для задачи
+     */
+    private function generateMessages(Task $task, string $columnTitle): void
+    {
+        $messagesCount = rand(1, 4);
+
+        for ($m = 0; $m < $messagesCount; $m++) {
+            $isClient = rand(0, 1);
+
+            $task->messages()->create([
+                'sender_type' => $isClient ? 'external' : 'manager',
+                'sender_label' => $isClient
+                    ? 'Клиент ' . rand(1000, 9999)
+                    : 'Менеджер',
+                'message' => $this->fakeMessage($columnTitle),
+                'is_read' => (bool)rand(0, 1),
+            ]);
+        }
+    }
+
+    /**
+     * Генерация фейкового сообщения
+     */
+    private function fakeMessage(string $columnTitle): string
+    {
+        $messages = [
+            'Отзывы' => [
+                'Спасибо за обслуживание!',
+                'Не доволен качеством',
+                'Когда решите проблему?',
+            ],
+            'Заказы' => [
+                'Заказ принят',
+                'Когда будет готов?',
+                'Хочу изменить заказ',
+            ],
+            'Доставка' => [
+                'Курьер выехал',
+                'Задерживается доставка',
+                'Доставлено',
+            ],
+            'Обратная связь' => [
+                'Хочу вернуть деньги',
+                'Ошибка в заказе',
+                'Спасибо за помощь',
+            ],
+            'default' => [
+                'Здравствуйте!',
+                'Подскажите, пожалуйста',
+                'Спасибо за ответ',
+                'Когда будет готово?',
+                'Нужна дополнительная информация',
+            ],
+        ];
+
+        $pool = $messages[$columnTitle] ?? $messages['default'];
+        return collect($pool)->random();
+    }
+
+
+
+    public function testCards(Request $request)
+    {
+        $request->validate([
+            'type' => 'required|integer|in:1,2,3,4,5,6',
+            'board_uuid' => 'required|string|exists:boards,uuid',
+        ]);
+
+        $type = (int)$request->type;
+        $boardUuid = $request->board_uuid;
+
+        // Находим доску и первую колонку
+        $board = Board::where('uuid', $boardUuid)->firstOrFail();
+        $column = $board->columns()->orderBy('position')->first();
+
+        if (!$column) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'В доске нет колонок'
+            ], 400);
+        }
+
+        // Получаем кастомные поля из конфига доски
+        $customFields = $board->config['custom_fields'] ?? [];
+        $taskCustomData = [];
+        $clientCustomData = [];
+
+        // Генерируем тестовые данные для кастомных полей
+        foreach ($customFields as $section) {
+            foreach ($section['fields'] ?? [] as $field) {
+                $testValue = $this->generateTestValue($field['type'], $field['name']);
+
+                if ($section['target'] === 'task') {
+                    $taskCustomData[$field['name']] = $testValue;
+                } elseif ($section['target'] === 'client') {
+                    $clientCustomData[$field['name']] = $testValue;
+                }
+            }
+        }
+
+        // Максимальная позиция в колонке
+        $maxPosition = Task::where('column_id', $column->id)->max('position') ?? 0;
+
+        return DB::transaction(function () use ($type, $board, $column, $maxPosition, $taskCustomData, $clientCustomData) {
+
+            $task = null;
+
+            switch ($type) {
+                // === ОБЫЧНАЯ ЗАДАЧА ===
+                case 1:
+                    $task = Task::create([
+                        'board_id' => $board->id,
+                        'column_id' => $column->id,
+                        'title' => '🧪 Тестовая задача: ' . fake()->words(3, true),
+                        'type' => 1,
+                        'priority' => fake()->randomElement(['low', 'medium', 'high']),
+                        'description' => "Это автоматически созданная тестовая задача.\n\nСоздана: " . now()->format('d.m.Y H:i'),
+                        'due_date' => now()->addDays(rand(1, 14))->format('Y-m-d'),
+                        'labels' => ['development', 'bug'],
+                        'subtasks' => [
+                            ['id' => 1, 'text' => 'Подготовить ТЗ', 'done' => true],
+                            ['id' => 2, 'text' => 'Согласовать с заказчиком', 'done' => false],
+                            ['id' => 3, 'text' => 'Начать разработку', 'done' => false],
+                        ],
+                        'custom_data' => $taskCustomData,
+                        'position' => $maxPosition + 1,
+                    ]);
+                    break;
+
+                // === КЛИЕНТ ===
+                case 2:
+                    $companyName = fake()->company();
+
+                    $task = Task::create([
+                        'board_id' => $board->id,
+                        'column_id' => $column->id,
+                        'title' => $companyName,
+                        'type' => 2,
+                        'priority' => 'medium',
+                        'description' => "Клиент создан через тестовый API.\n\nСоздан: " . now()->format('d.m.Y H:i'),
+                        'due_date' => now()->addDays(rand(7, 30))->format('Y-m-d'),
+                        'labels' => ['client'],
+                        'subtasks' => [
+                            ['id' => 1, 'text' => 'Отправить КП', 'done' => false],
+                            ['id' => 2, 'text' => 'Заключить договор', 'done' => false],
+                        ],
+                        'custom_data' => $taskCustomData,
+                        'position' => $maxPosition + 1,
+                    ]);
+
+                    // Создаём связанного клиента
+                    $task->client()->create([
+                        'company_name' => $companyName,
+                        'contact_person' => fake()->name(),
+                        'phone' => '+7' . fake()->numerify('9#########'),
+                        'source' => fake()->randomElement([
+                            'Мой бизнес', 'Моя сеть', 'Егор', 'Вася',
+                            'Сайт', 'Рекомендация', 'Контекст', 'SEO'
+                        ]),
+                        'address' => fake()->address(),
+                        'placement_type' => fake()->randomElement([
+                            'Стандарт', 'Премиум', 'VIP', 'Базовый', 'Корпоративный'
+                        ]),
+                        'cost' => rand(5, 50) * 1000,
+                        'partner' => fake()->randomElement([null, 'Иванов И.', 'Петров П.', 'Сидоров С.']),
+                        'deal_comment' => fake()->sentence(10),
+                        'links' => [
+                            ['url' => 'https://' . fake()->domainName(), 'title' => 'Сайт компании'],
+                            ['url' => 'https://vk.com/' . fake()->userName(), 'title' => 'ВКонтакте'],
+                        ],
+                        'custom_data' => $clientCustomData,
+                    ]);
+
+                    $task->load('client');
+                    break;
+
+                // === ТЕКСТОВАЯ КАРТОЧКА ===
+                case 3:
+                    $task = Task::create([
+                        'board_id' => $board->id,
+                        'column_id' => $column->id,
+                        'title' => '📝 ' . fake()->sentence(4),
+                        'type' => 1,
+                        'priority' => 'low',
+                        'description' => fake()->paragraphs(3, true),
+                        'custom_data' => array_merge($taskCustomData, [
+                            'text_content' => fake()->paragraphs(2, true),
+                            'author' => fake()->name(),
+                            'source' => 'test-api',
+                        ]),
+                        'position' => $maxPosition + 1,
+                    ]);
+                    break;
+
+                // === ФИНАНСОВАЯ КАРТОЧКА ===
+                case 4:
+                    $amount = rand(10, 100) * 1000;
+                    $task = Task::create([
+                        'board_id' => $board->id,
+                        'column_id' => $column->id,
+                        'title' => '💰 Поступление: ' . number_format($amount, 0, ',', ' ') . ' ₽',
+                        'type' => 1,
+                        'priority' => 'high',
+                        'description' => "Финансовая операция\n\nСумма: {$amount} ₽\nКатегория: " . fake()->word(),
+                        'due_date' => now()->format('Y-m-d'),
+                        'labels' => ['finance'],
+                        'custom_data' => array_merge($taskCustomData, [
+                            'amount' => $amount,
+                            'category' => fake()->randomElement([
+                                'Реклама', 'Разработка', 'Дизайн', 'Консалтинг', 'Поддержка'
+                            ]),
+                            'operation' => 'income',
+                            'payment_method' => fake()->randomElement(['Наличные', 'Безнал', 'Карта']),
+                            'invoice_number' => 'INV-' . rand(10000, 99999),
+                        ]),
+                        'position' => $maxPosition + 1,
+                    ]);
+                    break;
+
+                // === КАРТОЧКА РАЗРАБОТКИ ===
+                case 5:
+                    $task = Task::create([
+                        'board_id' => $board->id,
+                        'column_id' => $column->id,
+                        'title' => '⚙️ ' . fake()->randomElement([
+                                'Рефакторинг модуля', 'Исправление бага', 'Новая фича',
+                                'Оптимизация запросов', 'Покрытие тестами', 'Обновление зависимостей'
+                            ]),
+                        'type' => 1,
+                        'priority' => fake()->randomElement(['low', 'medium', 'high']),
+                        'description' => "Техническая задача\n\nОписание: " . fake()->paragraph(),
+                        'due_date' => now()->addDays(rand(3, 21))->format('Y-m-d'),
+                        'labels' => ['development'],
+                        'subtasks' => [
+                            ['id' => 1, 'text' => 'Анализ кода', 'done' => true],
+                            ['id' => 2, 'text' => 'Написание кода', 'done' => false],
+                            ['id' => 3, 'text' => 'Code review', 'done' => false],
+                            ['id' => 4, 'text' => 'Тестирование', 'done' => false],
+                            ['id' => 5, 'text' => 'Деплой', 'done' => false],
+                        ],
+                        'custom_data' => array_merge($taskCustomData, [
+                            'branch' => 'feature/' . fake()->slug(2),
+                            'story_points' => rand(1, 13),
+                            'estimated_hours' => rand(2, 40),
+                            'assignee' => fake()->name(),
+                        ]),
+                        'position' => $maxPosition + 1,
+                    ]);
+                    break;
+
+                // === ЗАКАЗ ===
+                case 6:
+                    // Генерируем позиции заказа
+                    $products = [
+                        ['name' => 'Пицца Маргарита', 'price' => 790],
+                        ['name' => 'Пицца Пепперони', 'price' => 890],
+                        ['name' => 'Пицца 4 сыра', 'price' => 950],
+                        ['name' => 'Салат Цезарь', 'price' => 450],
+                        ['name' => 'Салат Греческий', 'price' => 380],
+                        ['name' => 'Борщ', 'price' => 320],
+                        ['name' => 'Стейк Рибай', 'price' => 1890],
+                        ['name' => 'Паста Карбонара', 'price' => 620],
+                        ['name' => 'Суши-сет Филадельфия', 'price' => 1290],
+                        ['name' => 'Ролл Калифорния', 'price' => 580],
+                        ['name' => 'Кофе Латте', 'price' => 220],
+                        ['name' => 'Чай зелёный', 'price' => 150],
+                        ['name' => 'Лимонад', 'price' => 250],
+                        ['name' => 'Десерт Тирамису', 'price' => 380],
+                        ['name' => 'Чизкейк Нью-Йорк', 'price' => 420],
+                    ];
+
+                    // Выбираем случайное количество позиций (2-5)
+                    $itemsCount = rand(2, 5);
+                    $selectedProducts = fake()->randomElements($products, $itemsCount);
+
+                    $items = [];
+                    $totalSum = 0;
+
+                    foreach ($selectedProducts as $product) {
+                        $qty = rand(1, 3);
+                        $items[] = [
+                            'name' => $product['name'],
+                            'qty' => $qty,
+                            'price' => $product['price'],
+                            'total' => $product['price'] * $qty,
+                        ];
+                        $totalSum += $product['price'] * $qty;
+                    }
+
+                    $customerName = fake()->name();
+                    $orderId = rand(10000, 99999);
+
+                    $task = Task::create([
+                        'board_id' => $board->id,
+                        'column_id' => $column->id,
+                        'title' => "🛒 Заказ #{$orderId}",
+                        'type' => 1,
+                        'priority' => 'high',
+                        'description' => "Заказ от {$customerName}\n\nПозиций: {$itemsCount}\nСумма: " . number_format($totalSum, 0, ',', ' ') . " ₽\n\nСоздан: " . now()->format('d.m.Y H:i'),
+                        'due_date' => now()->addHours(rand(1, 24))->format('Y-m-d'),
+                        'labels' => ['urgent'],
+                        'subtasks' => [
+                            ['id' => 1, 'text' => 'Принять заказ', 'done' => true],
+                            ['id' => 2, 'text' => 'Подтвердить оплату', 'done' => false],
+                            ['id' => 3, 'text' => 'Передать в доставку', 'done' => false],
+                            ['id' => 4, 'text' => 'Доставить клиенту', 'done' => false],
+                        ],
+                        'custom_data' => array_merge($taskCustomData, [
+                            // Основная структура заказа (как в старом формате)
+                            'order_id' => $orderId,
+                            'sum' => $totalSum,
+                            'customer' => [
+                                'name' => $customerName,
+                                'phone' => '+7' . fake()->numerify('9#########'),
+                                'email' => fake()->safeEmail(),
+                                'address' => fake()->address(),
+                            ],
+                            'items' => $items,
+                            'meta' => [
+                                'source' => 'test-api',
+                                'generated_at' => now()->toISOString(),
+                                'payment_status' => fake()->randomElement(['pending', 'paid', 'failed']),
+                                'delivery_type' => fake()->randomElement(['courier', 'pickup', 'delivery']),
+                                'comment' => fake()->optional()->sentence(),
+                            ],
+                        ]),
+                        'position' => $maxPosition + 1,
+                    ]);
+                    break;
+            }
+
+            // Загружаем связанные данные для ответа
+            $task->load(['tags', 'client']);
+
+            return response()->json([
+                'ok' => true,
+                'type' => $type,
+                'type_name' => $this->getTypeName($type),
+                'task' => $task,
+                'board' => [
+                    'uuid' => $board->uuid,
+                    'title' => $board->title,
+                ],
+                'column' => [
+                    'id' => $column->id,
+                    'title' => $column->title,
+                ],
+                'custom_data_generated' => [
+                    'task' => $taskCustomData,
+                    'client' => $clientCustomData,
+                ],
+                'message' => 'Тестовая карточка успешно создана'
+            ]);
+        });
+    }
+
+// === Вспомогательные методы ===
+
+    private function generateTestValue($type, $name)
+    {
+        return match ($type) {
+            'text' => fake()->words(3, true),
+            'number' => rand(10, 1000),
+            'date' => now()->addDays(rand(1, 30))->format('Y-m-d'),
+            'email' => fake()->safeEmail(),
+            'url' => 'https://' . fake()->domainName(),
+            'textarea' => fake()->paragraphs(2, true),
+            default => null,
+        };
+    }
+
+    private function getTypeName($type)
+    {
+        return match ($type) {
+            1 => 'Обычная задача',
+            2 => 'Клиент',
+            3 => 'Текстовая карточка',
+            4 => 'Финансовая карточка',
+            5 => 'Карточка разработки',
+            6 => 'Заказ', // ← НОВОЕ
+            default => 'Неизвестный тип',
+        };
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: KanbanController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Events\BoardUpdated;
+use App\Models\Board;
+use App\Models\Column;
+use App\Models\Task;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Log;
+use App\Mail\TaskCreatedMail;
+
+class KanbanController extends Controller
+{
+    public function getBoard($uuid)
+    {
+        $board = Board::where('uuid', $uuid)
+            ->with([
+                'columns' => function ($q) {
+                    $q->withCount('tasks'); // 👈 вот это ключ
+                },
+                'columns.tasks' => function ($q) {
+                    $q->withCount('comments')
+                        ->orderBy('position', 'asc');
+                }
+            ])
+            ->first();
+
+        $board->columns->each(function ($column) {
+            $column->setRelation(
+                'tasks',
+                $column->tasks->take(5)
+            );
+        });
+
+        return $board;
+    }
+
+    public function duplicate(Task $task)
+    {
+        $newTask = Task::create([
+            'board_id' => $task->board_id,
+            'column_id' => $task->column_id,
+            'title' => $task->title . ' (копия)',
+            'description' => $task->description,
+            'priority' => $task->priority,
+            'due_date' => $task->due_date,
+            'labels' => $task->labels,
+            'position' => Task::where('column_id', $task->column_id)->count()
+        ]);
+
+        // копируем теги
+        if ($task->tags()->exists()) {
+            $newTask->tags()->sync($task->tags->pluck('id'));
+        }
+
+
+        return $newTask->load('tags');
+    }
+
+
+    public function createBoard(Request $request)
+    {
+        return Board::create([
+            'uuid' => Str::uuid(),
+            'title' => $request->title,
+            'description' => $request->description,
+            'config' => $request->config ?? []
+        ]);
+    }
+
+
+    public function index()
+    {
+        return Column::with('tasks')
+            ->orderBy('position')
+            ->get();
+    }
+
+    public function storeColumn(Request $request, $uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        return $board->columns()->create([
+            'title' => $request->title,
+            'position' => $board->columns()->count(),
+            'thread' => $board->columns()->count(),
+            'can_remove' => true
+        ]);
+    }
+
+
+    public function updateColumn(Request $request, Column $column)
+    {
+        $column->update($request->only('title', 'position'));
+        return $column;
+    }
+
+    public function deleteColumn(Column $column)
+    {
+        if ($column->can_remove) {
+            $column->delete();
+            return response()->json(['status' => 'ok']);
+        } else
+            abort(400, 'Запрещено удаление, 400');
+    }
+
+    public function storeTask(Request $request, $uuid)
+    {
+        Log::info('storeTask called with UUID: ' . $uuid);
+        Log::info('Request data: ' . json_encode($request->all()));
+
+        $data = $request->validate([
+            'title' => 'required|string',
+            'column_id' => 'required|exists:columns,id',
+            'type' => 'integer|in:1,2',
+            'priority' => 'nullable|string|in:low,medium,high', // ← Сделать nullable
+            'description' => 'nullable|string',
+            'due_date' => 'nullable|date',
+            'custom_data' => 'nullable|array', // ← НОВОЕ
+            'client' => 'array|required_if:type,2',
+            'client.company_name' => 'nullable|string',
+            'client.phone' => 'nullable|string',
+            'client.contact_person' => 'nullable|string',
+            'client.source' => 'nullable|string',
+            'client.address' => 'nullable|string',
+            'client.links' => 'nullable|array',
+            'client.deal_comment' => 'nullable|string',
+            'client.partner' => 'nullable|string',
+            'client.cost' => 'nullable|numeric',
+            'client.placement_type' => 'nullable|string',
+            'client.custom_data' => 'nullable|array', // ← НОВОЕ
+        ]);
+
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        // Сдвигаем все задачи вниз
+        Task::where('column_id', $request->column_id)
+            ->increment('position');
+
+        $maxPosition = Task::where('column_id', $data['column_id'])->max('position') ?? 0;
+
+        $task = $board->tasks()->create([
+            'column_id' => $request->column_id,
+            'board_id' => $board->id,
+            'title' => $request->title,
+            'description' => $request->description,
+            'priority' => $data['priority'] ?? 'low', // ← Дефолтное значение
+            'due_date' => $request->due_date,
+            'labels' => $request->labels ?? [],
+            'subtasks' => $request->subtasks ?? [],
+            'custom_data' => $data['custom_data'] ?? [], // ← НОВОЕ
+            'position' => 0//Task::where('column_id', $request->column_id)->count()
+        ]);
+
+        if (($data['type'] ?? 1) === 2 && isset($data['client'])) {
+            $task->client()->create([
+                'company_name' => $data['client']['company_name'] ?? '',
+                'contact_person' => $data['client']['contact_person'] ?? '',
+                'phone' => $data['client']['phone'] ?? '',
+                'source' => $data['client']['source'] ?? '',
+                'address' => $data['client']['address'] ?? '',
+                'placement_type' => $data['client']['placement_type'] ?? '',
+                'cost' => $data['client']['cost'] ?? null,
+                'partner' => $data['client']['partner'] ?? '',
+                'deal_comment' => $data['client']['deal_comment'] ?? '',
+                'links' => $data['client']['links'] ?? [],
+                'custom_data' => $data['client']['custom_data'] ?? [], // ← НОВОЕ
+            ]);
+            $task->load('client'); // подгружаем обратно для ответа
+        }
+
+        Log::info('web task create' . print_r([
+                'column_id' => $request->column_id,
+                'title' => $request->title,
+                'board_id' => $board->id,
+                'description' => $request->description,
+                'priority' => $request->priority,
+                'due_date' => $request->due_date,
+                'labels' => $request->labels ?? [],
+                'subtasks' => $request->subtasks ?? [],
+                'position' => 0//Task::where('column_id', $request->column_id)->count()
+            ], true));
+
+        $task->tags()->sync($request->tag_ids ?? []);
+
+        try {
+            Log::info('Mail: Attempting to send task creation email for task: ' . $task->title);
+            Mail::to('owner@example.com')->send(new TaskCreatedMail($task));
+            Log::info('Mail: Task creation email sent successfully.');
+        } catch (\Exception $e) {
+            Log::error('Mail Error: ' . $e->getMessage());
+        }
+
+        return $task;
+    }
+
+
+    public function updateTask(Request $request, Task $task)
+    {
+        $isClient = $request->type === 2;
+
+        $rules = [
+            'column_id' => 'required|exists:columns,id',
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            'priority' => 'nullable|string|in:low,medium,high',
+            'due_date' => 'nullable|date',
+            'labels' => 'nullable|array',
+            'subtasks' => 'nullable|array',
+            'tag_ids' => 'nullable|array',
+            'tag_ids.*' => 'exists:tags,id',
+            'custom_data' => 'nullable|array', // ← НОВОЕ
+        ];
+
+        if ($isClient) {
+            $rules['client'] = 'required|array';
+            $rules['client.company_name'] = 'nullable|string|max:255';
+            $rules['client.contact_person'] = 'nullable|string|max:255';
+            $rules['client.phone'] = 'nullable|string|max:50';
+            $rules['client.source'] = 'nullable|string|max:255';
+            $rules['client.address'] = 'nullable|string';
+            $rules['client.placement_type'] = 'nullable|string|max:255';
+            $rules['client.cost'] = 'nullable|numeric|min:0';
+            $rules['client.partner'] = 'nullable|string|max:255';
+            $rules['client.deal_comment'] = 'nullable|string';
+            $rules['client.links'] = 'nullable|array';
+            $rules['client.custom_data'] = 'nullable|array'; // ← НОВОЕ
+
+        }
+        $validated = $request->validate($rules);
+
+        return DB::transaction(function () use ($task, $validated, $isClient) {
+            // Обновляем задачу
+            $task->update([
+                'column_id' => $validated['column_id'],
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? '',
+                'priority' => $validated['priority'] ?? 'low',
+                'due_date' => $validated['due_date'] ?? null,
+                'labels' => $validated['labels'] ?? [],
+                'subtasks' => $validated['subtasks'] ?? [],
+                'custom_data' => $validated['custom_data'] ?? [], // ← НОВОЕ
+            ]);
+
+            // Синхронизируем теги
+            $task->tags()->sync($validated['tag_ids'] ?? []);
+
+            // Если это клиент — обновляем связанные данные
+            if ($isClient && isset($validated['client'])) {
+                // ⚠️ КЛЮЧЕВОЕ: принудительно перезагружаем клиента из БД перед обновлением
+                if (!$task->client) {
+                    $task->load('client');
+                }
+
+                if ($task->client) {
+                    // Перезагружаем клиента из БД, чтобы getDirty() видел реальные изменения
+                    $task->client->refresh();
+
+                    // Теперь обновляем — Laravel увидит реальные изменения
+                    $task->client->update($validated['client']);
+
+                    // Принудительно обновляем updated_at, даже если Laravel считает, что ничего не изменилось
+                    $task->client->touch();
+                }
+            }
+
+            // Перезагружаем всё с нуля из БД
+            return $task->refresh()->load(['tags', 'client', 'messages'])->loadCount('comments');
+        });
+    }
+
+    public function deleteTask(Task $task)
+    {
+        $task->delete();
+        return response()->json(['status' => 'ok']);
+    }
+
+    public function moveTask(Request $request)
+    {
+        $task = Task::find($request->task_id);
+
+        if (is_null($task))
+            throw new \HttpException("Task Not Found", 404);
+
+        $task->update([
+            'column_id' => $request->to_column_id ?? $request->column_id,
+            'position' => $request->position ?? 0
+        ]);
+
+        return $task;
+    }
+
+
+    public function renameColumn(Request $request, Column $column)
+    {
+        $request->validate([
+            'title' => 'required|string|max:255'
+        ]);
+
+        $column->update([
+            'title' => $request->title
+        ]);
+
+        return $column;
+    }
+
+}
+
+
+
+================================================================================
+ФАЙЛ: ManifestController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Response;
+use Illuminate\Support\Str;
+
+class ManifestController extends Controller
+{
+    public function show(Request $request) {
+
+        // Берём board_uuid из сессии или параметров
+        $boardUuid =  $request->query('board_uuid');
+
+        $manifest = [
+            "id" => $boardUuid ?? Str::uuid(),
+            "name" => "KanbanCRM",
+            "short_name" => "Kanban",
+            "start_url" => $boardUuid
+                ? "/board/$boardUuid?source=pwa"
+                : "/?source=pwa",
+            "scope" =>  $boardUuid
+                ? "/board/"
+                : "/",
+            "display" => "standalone",
+            "background_color" => "#ffffff",
+            "theme_color" => "#1976d2",
+            "orientation" => "portrait",
+            "icons" => [
+                [
+                    "src" => "/icons/icon-192x192.png",
+                    "sizes" => "192x192",
+                    "type" => "image/png"
+                ],
+                [
+                    "src" => "/icons/icon-512x512.png",
+                    "sizes" => "512x512",
+                    "type" => "image/png"
+                ],
+                [
+                    "src" => "/icons/icon-192x192.png",
+                    "sizes" => "192x192",
+                    "type" => "image/png",
+                    "purpose" => "maskable"
+                ],
+                [
+                    "src" => "/icons/icon-512x512.png",
+                    "sizes" => "512x512",
+                    "type" => "image/png",
+                    "purpose" => "maskable"
+                ]
+            ],
+            "screenshots" => [
+                [
+                    "src" => "/screenshots/kanban-wide.png",
+                    "sizes" => "1280x720",
+                    "type" => "image/png",
+                    "form_factor" => "wide"
+                ],
+                [
+                    "src" => "/screenshots/kanban-mobile.png",
+                    "sizes" => "375x667",
+                    "type" => "image/png"
+                ]
+            ],
+            "description" => "Управляй задачами и проектами в удобной канбан-доске. Создавай колонки, перемещай карточки, отслеживай прогресс и получай уведомления в реальном времени.",
+            "categories" => ["productivity", "organization", "project management"],
+            "lang" => "ru"
+        ];
+
+        return response()->json($manifest)
+            ->header('Cache-Control', 'public, max-age=3600') // Кэшируем на 1 час
+            ->header('Content-Type', 'application/manifest+json');
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: OnlineController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\OnlineUser;
+use Illuminate\Http\Request;
+use Illuminate\Database\UniqueConstraintViolationException;
+
+class OnlineController extends Controller
+{
+    public function heartbeat(Request $request)
+    {
+        $request->validate([
+            'board_uuid' => 'required|string|exists:boards,uuid',
+            'session_id' => 'required|string|max:64',
+            'screen_resolution' => 'nullable|string|max:20',
+            'canvas_hash' => 'nullable|string|max:64',
+        ]);
+
+        $boardUuid = $request->board_uuid;
+        $sessionId = $request->session_id;
+        $ipAddress = $request->ip();
+        $userAgent = $request->userAgent();
+
+        $deviceType = $this->detectDeviceType($userAgent);
+        $browser = $this->detectBrowser($userAgent);
+        $os = $this->detectOS($userAgent);
+
+        $attributes = [
+            'ip_address' => $ipAddress,
+            'user_agent' => $userAgent,
+            'device_type' => $deviceType,
+            'browser' => $browser,
+            'os' => $os,
+            'screen_resolution' => $request->screen_resolution,
+            'canvas_hash' => $request->canvas_hash,
+            'last_seen_at' => now(),
+        ];
+
+        try {
+            OnlineUser::updateOrCreate(
+                [
+                    'session_id' => $sessionId,
+                    'board_uuid' => $boardUuid,
+                ],
+                $attributes
+            );
+        } catch (UniqueConstraintViolationException $e) {
+            OnlineUser::where('session_id', $sessionId)
+                ->where('board_uuid', $boardUuid)
+                ->update($attributes);
+        }
+
+        // === ОЧИСТКА ТОЛЬКО В HEARTBEAT И С МАЛОЙ ВЕРОЯТНОСТЬЮ ===
+        // 1 из 10 запросов (примерно раз в 5 минут при 30-секундном интервале)
+        if (rand(1, 10) === 1) {
+            try {
+                OnlineUser::cleanupOld(2);
+            } catch (\Exception $e) {
+                // Игнорируем ошибки deadlock при очистке
+                \Log::warning('Cleanup failed: ' . $e->getMessage());
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Heartbeat received'
+        ]);
+    }
+
+    public function getOnline($boardUuid)
+    {
+        // === УБРАЛИ cleanupOld ОТСЮДА ===
+        // Только чтение, без удаления — нет deadlock
+
+        $onlineUsers = OnlineUser::getOnlineForBoard($boardUuid, 2);
+
+        return response()->json([
+            'count' => $onlineUsers->count(),
+            'users' => $onlineUsers->map(function ($user) {
+                return [
+                    'session_id' => $user->session_id,
+                    'ip_address' => $this->maskIp($user->ip_address),
+                    'device_type' => $user->device_type,
+                    'browser' => $user->browser,
+                    'os' => $user->os,
+                    'screen_resolution' => $user->screen_resolution,
+                    'last_seen_at' => $user->last_seen_at->diffForHumans(),
+                    'last_seen_timestamp' => $user->last_seen_at->timestamp,
+                ];
+            })
+        ]);
+    }
+
+    private function detectDeviceType($userAgent)
+    {
+        if (str_contains($userAgent, 'Mobile') || str_contains($userAgent, 'Android')) {
+            return 'mobile';
+        }
+        if (str_contains($userAgent, 'Tablet') || str_contains($userAgent, 'iPad')) {
+            return 'tablet';
+        }
+        return 'desktop';
+    }
+
+    private function detectBrowser($userAgent)
+    {
+        if (str_contains($userAgent, 'YaBrowser')) return 'Яндекс';
+        if (str_contains($userAgent, 'Edg')) return 'Edge';
+        if (str_contains($userAgent, 'OPR') || str_contains($userAgent, 'Opera')) return 'Opera';
+        if (str_contains($userAgent, 'Chrome')) return 'Chrome';
+        if (str_contains($userAgent, 'Firefox')) return 'Firefox';
+        if (str_contains($userAgent, 'Safari')) return 'Safari';
+        return 'Другой';
+    }
+
+    private function detectOS($userAgent)
+    {
+        if (str_contains($userAgent, 'Windows')) return 'Windows';
+        if (str_contains($userAgent, 'Mac')) return 'macOS';
+        if (str_contains($userAgent, 'Linux')) return 'Linux';
+        if (str_contains($userAgent, 'Android')) return 'Android';
+        if (str_contains($userAgent, 'iOS') || str_contains($userAgent, 'iPhone') || str_contains($userAgent, 'iPad')) return 'iOS';
+        return 'Другая';
+    }
+
+    private function maskIp($ip)
+    {
+        if (str_contains($ip, ':')) {
+            return substr($ip, 0, 8) . ':***';
+        }
+
+        $parts = explode('.', $ip);
+        if (count($parts) === 4) {
+            return $parts[0] . '.' . $parts[1] . '.*.*';
+        }
+
+        return substr($ip, 0, 7) . '***';
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: ProfileController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\ProfileUpdateRequest;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Redirect;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class ProfileController extends Controller
+{
+    /**
+     * Display the user's profile form.
+     */
+    public function edit(Request $request): Response
+    {
+        return Inertia::render('Profile/Edit', [
+            'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
+            'status' => session('status'),
+        ]);
+    }
+
+    /**
+     * Update the user's profile information.
+     */
+    public function update(ProfileUpdateRequest $request): RedirectResponse
+    {
+        $request->user()->fill($request->validated());
+
+        if ($request->user()->isDirty('email')) {
+            $request->user()->email_verified_at = null;
+        }
+
+        $request->user()->save();
+
+        return Redirect::route('profile.edit');
+    }
+
+    /**
+     * Delete the user's account.
+     */
+    public function destroy(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'password' => ['required', 'current_password'],
+        ]);
+
+        $user = $request->user();
+
+        Auth::logout();
+
+        $user->delete();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return Redirect::to('/');
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: PushController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Board;
+use App\Models\PushSubscription;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Session;
+use Minishlink\WebPush\Subscription;
+use Minishlink\WebPush\WebPush;
+
+
+class PushController extends Controller
+{
+
+
+    public function subscribe(Request $request)
+    {
+        $boardUuid = $request->board_uuid ?? Session::get("board_uuid") ?? null;
+
+        $board = Board::query()
+            ->where("uuid", $boardUuid)
+            ->first();
+
+        $data = $request->subscription;
+
+      PushSubscription::updateOrCreate(
+            ['endpoint' => $data["endpoint"]],
+            [
+                'board_id'=>$board->id ?? null,
+                'public_key' => $data["keys"]['p256dh'],
+                'auth_token' => $data["keys"]['auth'],
+                'content_encoding' => 'aesgcm', // всегда так для Chrome/Android
+            ]
+        );
+
+        return response()->json(['status' => 'subscribed']);
+    }
+
+
+    public function sendTest()
+    {
+        $auth = [
+            'VAPID' => [
+                'subject' => env("VAPID_SUBJECT"),
+                'publicKey' => env('VAPID_PUBLIC_KEY'),
+                'privateKey' => env('VAPID_PRIVATE_KEY'),
+            ],
+        ];
+
+        // ВАЖНО: включаем legacy mode
+        $webPush = new WebPush($auth, [
+            'timeout' => 20,
+            'reuseVAPIDHeaders' => true,
+            'automaticPadding' => false,
+            'localAuthenticationTag' => false,
+            'legacy' => true, // <‑‑ вот это спасает OpenServer
+        ]);
+
+        $payload = json_encode([
+            'title' => 'Тестовое уведомление',
+            'body'  => 'Это пуш всем подписанным клиентам',
+            'url'   => '/',
+        ]);
+
+        foreach (PushSubscription::all() as $sub) {
+            $subscription = Subscription::create([
+                'endpoint' => $sub->endpoint,
+                'publicKey' => $sub->public_key,
+                'authToken' => $sub->auth_token,
+                'contentEncoding' => $sub->content_encoding,
+            ]);
+
+            $webPush->sendOneNotification($subscription, $payload);
+        }
+
+        return response()->json(['status' => 'sent']);
+    }
+
+
+
+}
+
+
+
+================================================================================
+ФАЙЛ: TagController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Board;
+use App\Models\Tag;
+use Illuminate\Http\Request;
+class TagController extends Controller
+{
+    public function index($uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+        return $board->tags()->get();
+    }
+
+    public function store(Request $request, $uuid)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        return $board->tags()->create([
+            'name' => $request->name,
+            'color' => $request->color ?? '#999999'
+        ]);
+    }
+
+    public function destroy(Tag $tag)
+    {
+        $tag->delete();
+        return response()->json(['status' => 'ok']);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: TaskAttachmentController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Task;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+
+class TaskAttachmentController extends Controller
+{
+    public function index(Task $task)
+    {
+        return $task->attachments ?? [];
+    }
+
+    public function store(Request $request, Task $task)
+    {
+        Log::info('Загрузка вложений для задачи: ' . $task->id);
+        if (!$request->hasFile('files')) {
+            Log::warning('Файлы не найдены в запросе');
+        }
+
+        $request->validate([
+            'files.*' => 'required|file|max:20480',
+        ]);
+
+        $existing = $task->attachments ?? [];
+        $newFiles = [];
+
+        if ($request->hasFile('files')) {
+            foreach ($request->file('files') as $file) {
+                $path = $file->store("tasks/{$task->id}/attachments", 'public');
+
+                $newFiles[] = [
+                    'name' => $file->getClientOriginalName(),
+                    'path' => $path,
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                ];
+            }
+        }
+
+        $task->attachments = array_merge($existing, $newFiles);
+        $task->save();
+
+        return response()->json($task->attachments);
+    }
+
+    public function destroy(Request $request, Task $task)
+    {
+        $path = $request->input('path');
+        if (!$path) return response()->json(['error' => 'Path is required'], 400);
+
+        $attachments = $task->attachments ?? [];
+        $task->attachments = array_values(array_filter($attachments, function ($item) use ($path) {
+            return $item['path'] !== $path;
+        }));
+
+        $task->save();
+
+        if (Storage::disk('public')->exists($path)) {
+            Storage::disk('public')->delete($path);
+        }
+
+        return response()->json($task->attachments);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: TaskCommentController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Task;
+use App\Models\TaskComment;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+
+class TaskCommentController extends Controller
+{
+    public function index(Task $task)
+    {
+        return TaskComment::where('task_id', $task->id)
+            ->orderBy('created_at')
+            ->get();
+    }
+
+    public function store(Request $request, Task $task)
+    {
+        $request->validate([
+            'author' => 'nullable|string',
+            'text' => 'nullable|string',
+            'files.*' => 'nullable|file|max:20480',
+        ]);
+
+        $attachments = [];
+
+        if ($request->hasFile('files')) {
+            foreach ($request->file('files') as $file) {
+                $path = $file->store("tasks/{$task->id}/comments", 'public');
+
+                $attachments[] = [
+                    'name' => $file->getClientOriginalName(),
+                    'path' => $path,
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                ];
+            }
+        }
+
+        $comment = TaskComment::create([
+            'task_id' => $task->id,
+            'author' => $request->author,
+            'text' => $request->text,
+            'attachments' => $attachments,
+        ]);
+
+        return response()->json($comment);
+    }
+
+    public function destroy(TaskComment $comment)
+    {
+        // Удаляем все вложения комментария из хранилища
+        if ($comment->attachments) {
+            foreach ($comment->attachments as $file) {
+                if (Storage::disk('public')->exists($file['path'])) {
+                    Storage::disk('public')->delete($file['path']);
+                }
+            }
+        }
+
+        $comment->delete();
+
+        return response()->json(['success' => true]);
+    }
+
+    public function deleteAttachment(Request $request, TaskComment $comment)
+    {
+        $path = $request->input('path');
+        if (!$path) return response()->json(['error' => 'Path is required'], 400);
+
+        $attachments = $comment->attachments ?? [];
+        $comment->attachments = array_values(array_filter($attachments, function ($item) use ($path) {
+            return $item['path'] !== $path;
+        }));
+        
+        $comment->save();
+
+        if (Storage::disk('public')->exists($path)) {
+            Storage::disk('public')->delete($path);
+        }
+
+        return response()->json($comment);
+    }
+}
+
+
+
+================================================================================
+ФАЙЛ: TaskController.php
+================================================================================
+
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\CardMessage;
+use App\Models\Column;
+use App\Models\Tag;
+use App\Models\Task;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+class TaskController extends Controller
+{
+    public function updateNotifications(Request $request, Column $column)
+    {
+        $validated = $request->validate([
+            'notifications' => 'required|array'
+        ]);
+
+        $column->notifications = $validated['notifications'];
+        $column->save();
+
+        return response()->json([
+            'ok' => true,
+            'column_id' => $column->id,
+            'notifications' => $column->notifications,
+            'message' => 'Настройки уведомлений успешно сохранены'
+        ]);
+    }
+
+    public function markViewed(Task $task)
+    {
+        $task->update([
+            'last_viewed_at' => now(),
+        ]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function addAttachments(Request $request, Task $task)
+    {
+        $request->validate([
+            'files.*' => 'required|file|max:20480', // 20MB
+        ]);
+
+        $existing = $task->attachments ?? [];
+        $newFiles = [];
+
+        foreach ($request->file('files') as $file) {
+            $path = $file->store("tasks/{$task->id}/attachments", 'public');
+
+            $newFiles[] = [
+                'name' => $file->getClientOriginalName(),
+                'path' => $path,
+                'mime' => $file->getMimeType(),
+                'size' => $file->getSize(),
+            ];
+        }
+
+        $task->attachments = array_merge($existing, $newFiles);
+        $task->save();
+
+        return response()->json($task->attachments);
+    }
+
+
+    public function paginated(Request $request, Column $column)
+    {
+        $tasks = $column->tasks()
+            ->with('tags')
+            ->withCount('comments')
+            ->orderBy('position', 'desc')
+            ->paginate(5);
+
+        return response()->json($tasks);
+    }
+
+    public function reorder(Request $request, Column $column)
+    {
+        $request->validate([
+            'order' => 'required|array',
+            'order.*' => 'integer'
+        ]);
+
+        foreach ($request->order as $position => $taskId) {
+            Task::where('id', $taskId)
+                ->where('column_id', $column->id)
+                ->update(['position' => $position]);
+
+        }
+
+        return response()->json(['status' => 'ok']);
+    }
+
+
+    /**
+     * Принять заказ в работу
+     *
+     * POST /api/v1/tasks/{taskId}/accept
+     */
+    public function accept(Request $request, int $taskId)
+    {
+        $validated = $request->validate([
+            'order_id' => 'nullable|integer',
+        ]);
+
+        $task = Task::with(['board', 'tags', 'client'])->findOrFail($taskId);
+
+        try {
+            $result = DB::transaction(function () use ($task, $validated) {
+                // === 1. МЕНЯЕМ ПРИОРИТЕТ НА ВЫСОКИЙ ===
+                $task->update([
+                    'priority' => 'high',
+                ]);
+
+                // === 2. ДОБАВЛЯЕМ ТЕГ "ЗАКАЗ В РАБОТЕ" ===
+                $this->attachInProgressTag($task);
+
+                // === 3. ОТПРАВЛЯЕМ СООБЩЕНИЕ В ЧАТ ===
+                $message = $this->sendAcceptMessage($task, $validated['order_id'] ?? null);
+
+                // === 4. ОТПРАВЛЯЕМ ВЕБХУК ===
+                $webhookResult = $this->triggerWebhook($task, 'order_accepted');
+
+                return [
+                    'success' => true,
+                    'task_id' => $task->id,
+                    'message_id' => $message->id,
+                    'priority' => $task->priority,
+                    'tags' => $task->tags->pluck('name'),
+                    'webhook' => $webhookResult,
+                ];
+            });
+
+            return response()->json($result);
+
+        } catch (\Throwable $e) {
+            Log::error('[TaskAccept] Ошибка принятия заказа: ' . $e->getMessage(), [
+                'task_id' => $taskId,
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Ошибка при принятии заказа: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Добавить тег "Заказ в работе"
+     */
+    private function attachInProgressTag(Task $task): void
+    {
+        $tagName = 'Заказ в работе';
+        $tagColor = '#f59e0b'; // оранжевый
+
+        // Ищем существующий тег на доске
+        $tag = Tag::where('board_id', $task->board_id)
+            ->where('name', $tagName)
+            ->first();
+
+        // Если нет — создаём
+        if (!$tag) {
+            $tag = Tag::create([
+                'board_id' => $task->board_id,
+                'name' => $tagName,
+                'color' => $tagColor,
+            ]);
+        }
+
+        // Привязываем к задаче (если ещё не привязан)
+        if (!$task->tags->contains($tag->id)) {
+            $task->tags()->attach($tag->id);
+        }
+    }
+
+    /**
+     * Отправить сообщение о принятии заказа
+     */
+    private function sendAcceptMessage(Task $task, ?int $orderId): \Illuminate\Database\Eloquent\Model
+    {
+        $orderText = $orderId ? "Заказ #{$orderId}" : "Заказ";
+        $clientName = $task->client?->contact_person
+            ?? $task->client?->company_name
+            ?? 'Клиент';
+
+        $messageText = "✅ **{$orderText} принят в работу!**\n\n" .
+            "👤 Клиент: **{$clientName}**\n" .
+            "⚡ Приоритет повышен до **высокого**\n" .
+            "🏷️ Добавлен тег: **Заказ в работе**\n\n" .
+            "Менеджер приступил к обработке. Ожидайте updates!";
+
+        return $task->messages()->create([
+            'sender_type' => 'manager',
+            'sender_label' => 'CRM System',
+            'message' => $messageText,
+            'payload' => [
+                'type' => 'order_accepted',
+                'order_id' => $orderId,
+                'action' => 'accept',
+                'timestamp' => now()->toIso8601String(),
+            ],
+            'attachments' => [],
+            'is_read' => true,
+        ]);
+    }
+
+    /**
+     * Отправить вебхук
+     */
+    private function triggerWebhook(Task $task, string $event): array
+    {
+        $config = $task->board->config ?? [];
+        $webhookUrl = $config['webhook_url'] ?? null;
+
+        if (empty($webhookUrl)) {
+            return [
+                'sent' => false,
+                'reason' => 'webhook_not_configured',
+            ];
+        }
+
+        try {
+            $payload = [
+                'event' => $event,
+                'timestamp' => now()->toIso8601String(),
+                'task' => [
+                    'id' => $task->id,
+                    'title' => $task->title,
+                    'priority' => $task->priority,
+                    'type' => $task->type,
+                    'board_uuid' => $task->board->uuid,
+                ],
+                'client' => $task->client ? [
+                    'id' => $task->client->id,
+                    'company_name' => $task->client->company_name,
+                    'contact_person' => $task->client->contact_person,
+                    'phone' => $task->client->phone,
+                    'cost' => $task->client->cost,
+                ] : null,
+                'tags' => $task->tags->map(fn($tag) => [
+                    'id' => $tag->id,
+                    'name' => $tag->name,
+                    'color' => $tag->color,
+                ])->toArray(),
+                'meta' => [
+                    'action' => 'order_accepted',
+                    'accepted_at' => now()->toIso8601String(),
+                ],
+            ];
+
+            $response = Http::timeout(10)
+                ->withHeaders([
+                    'Content-Type' => 'application/json',
+                    'X-Webhook-Event' => $event,
+                    'X-Task-Id' => $task->id,
+                ])
+                ->post($webhookUrl, $payload);
+
+            return [
+                'sent' => true,
+                'status' => $response->status(),
+                'url' => $webhookUrl,
+            ];
+
+        } catch (\Throwable $e) {
+            Log::warning('[TaskAccept] Webhook failed: ' . $e->getMessage());
+
+            return [
+                'sent' => false,
+                'reason' => 'webhook_error',
+                'error' => $e->getMessage(),
+            ];
+        }
+    }
+}
+

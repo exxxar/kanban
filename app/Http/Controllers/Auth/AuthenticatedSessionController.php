@@ -14,25 +14,36 @@ use Inertia\Response;
 
 class AuthenticatedSessionController extends Controller
 {
-    /**
-     * Display the login view.
-     */
-    public function create(): Response
+    public function create(Request $request): Response
     {
+        $uuid = $request->route('uuid');
+
+        if ($uuid) {
+            \App\Models\Board::where('uuid', $uuid)->firstOrFail();
+        }
+
         return Inertia::render('Auth/Login', [
             'canResetPassword' => Route::has('password.request'),
             'status' => session('status'),
+            'boardUuid' => $uuid,
+            'loginUrl' => $uuid
+                ? route('board.login.store', ['uuid' => $uuid])
+                : route('login'),
         ]);
     }
 
-    /**
-     * Handle an incoming authentication request.
-     */
     public function store(LoginRequest $request): RedirectResponse
     {
         $request->authenticate();
-
         $request->session()->regenerate();
+
+        $uuid = $request->route('uuid');
+
+        if ($uuid) {
+            return redirect()->intended(
+                route('board.show', ['uuid' => $uuid])
+            );
+        }
 
         return redirect()->intended(RouteServiceProvider::HOME);
     }

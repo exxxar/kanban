@@ -49,6 +49,20 @@
                     </button>
                     <button
                         class="tab-btn"
+                        :class="{ active: activeTab === 'finance' }"
+                        @click="activeTab = 'finance'"
+                    >
+                        <i class="fa-solid fa-wallet me-2"></i> Платежи и счета
+                    </button>
+                    <button
+                        class="tab-btn"
+                        :class="{ active: activeTab === 'reminders' }"
+                        @click="activeTab = 'reminders'"
+                    >
+                        <i class="fa-regular fa-bell me-2"></i> Напоминания
+                    </button>
+                    <button
+                        class="tab-btn"
                         :class="{ active: activeTab === 'history' }"
                         @click="activeTab = 'history'"
                     >
@@ -77,26 +91,42 @@
                                         <h4 class="section-title">Этап воронки</h4>
                                         <p class="section-desc">В какую колонку попадёт клиент</p>
                                     </div>
-                                </div>
 
-                                <div class="form-group">
-                                    <label class="form-label-custom">
-                                        Выберите этап <span class="required">*</span>
-                                    </label>
-                                    <div class="custom-select-wrapper">
-                                        <select v-model="form.column_id" class="custom-select" required>
-                                            <option :value="null" disabled>— Выберите этап —</option>
-                                            <option
-                                                v-for="col in columns"
-                                                :key="col.id"
-                                                :value="col.id"
-                                            >
-                                                {{ col.title }}
-                                            </option>
-                                        </select>
-                                        <i class="fa-solid fa-chevron-down select-icon"></i>
-                                    </div>
+                                    <button
+                                        type="button"
+                                        class="section-collapse-btn"
+                                        :aria-expanded="expandedSections.stage"
+                                        @click="expandedSections.stage = !expandedSections.stage"
+                                        :title="expandedSections.stage ? 'Свернуть секцию' : 'Развернуть секцию'"
+                                    >
+                                        <span>{{ expandedSections.stage ? 'Свернуть' : 'Развернуть' }}</span>
+                                        <i class="fa-solid fa-chevron-down" :class="{ rotated: expandedSections.stage }"></i>
+                                    </button>
                                 </div>
+                                <Transition name="section-collapse">
+                                    <div v-show="expandedSections.stage" class="section-collapse-content">
+
+                                        <div class="form-group">
+                                            <label class="form-label-custom">
+                                                Выберите этап <span class="required">*</span>
+                                            </label>
+                                            <div class="custom-select-wrapper">
+                                                <select v-model="form.column_id" class="custom-select" required>
+                                                    <option :value="null" disabled>— Выберите этап —</option>
+                                                    <option
+                                                        v-for="col in columns"
+                                                        :key="col.id"
+                                                        :value="col.id"
+                                                    >
+                                                        {{ col.title }}
+                                                    </option>
+                                                </select>
+                                                <i class="fa-solid fa-chevron-down select-icon"></i>
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </Transition>
                             </div>
 
                             <!-- СЕКЦИЯ: Основная информация -->
@@ -109,86 +139,102 @@
                                         <h4 class="section-title">Основная информация</h4>
                                         <p class="section-desc">Данные о компании и контактах</p>
                                     </div>
+
+                                    <button
+                                        type="button"
+                                        class="section-collapse-btn"
+                                        :aria-expanded="expandedSections.info"
+                                        @click="expandedSections.info = !expandedSections.info"
+                                        :title="expandedSections.info ? 'Свернуть секцию' : 'Развернуть секцию'"
+                                    >
+                                        <span>{{ expandedSections.info ? 'Свернуть' : 'Развернуть' }}</span>
+                                        <i class="fa-solid fa-chevron-down" :class="{ rotated: expandedSections.info }"></i>
+                                    </button>
                                 </div>
+                                <Transition name="section-collapse">
+                                    <div v-show="expandedSections.info" class="section-collapse-content">
 
-                                <div class="form-grid">
-                                    <div class="form-group">
-                                        <label class="form-label-custom">Название предприятия</label>
-                                        <div class="input-wrapper">
-                                            <i class="fa-solid fa-building input-icon"></i>
-                                            <input v-model="form.client.company_name" type="text" class="custom-input" placeholder="ООО Ромашка">
-                                        </div>
-                                    </div>
-
-                                    <div class="form-group">
-                                        <label class="form-label-custom">Контактное лицо</label>
-                                        <div class="input-wrapper">
-                                            <i class="fa-solid fa-user input-icon"></i>
-                                            <input v-model="form.client.contact_person" type="text" class="custom-input" placeholder="Иванов Иван">
-                                        </div>
-                                    </div>
-
-                                    <div class="form-group">
-                                        <label class="form-label-custom">Телефон</label>
-                                        <div class="input-wrapper">
-                                            <i class="fa-solid fa-phone input-icon"></i>
-                                            <input v-model="form.client.phone" type="text" class="custom-input" placeholder="+7 999 000-00-00">
-                                        </div>
-                                    </div>
-
-                                    <div class="form-group">
-                                        <label class="form-label-custom">Источник лида</label>
-                                        <div class="autocomplete-wrapper" ref="sourceAutocomplete">
-                                            <div class="input-wrapper">
-                                                <i class="fa-solid fa-bullseye input-icon"></i>
-                                                <input
-                                                    v-model="form.client.source"
-                                                    type="text"
-                                                    class="custom-input"
-                                                    placeholder="Начните вводить или выберите"
-                                                    @focus="showDropdown = true"
-                                                    @input="onSourceInput"
-                                                    @keydown.down="navigateDown"
-                                                    @keydown.up="navigateUp"
-                                                    @keydown.enter="selectHighlighted"
-                                                    @keydown.esc="showDropdown = false"
-                                                >
-                                                <button v-if="form.client.source" type="button" class="clear-btn" @click="form.client.source = ''" title="Очистить">
-                                                    <i class="fa-solid fa-xmark"></i>
-                                                </button>
+                                        <div class="form-grid">
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Название предприятия</label>
+                                                <div class="input-wrapper">
+                                                    <i class="fa-solid fa-building input-icon"></i>
+                                                    <input v-model="form.client.company_name" type="text" class="custom-input" placeholder="ООО Ромашка">
+                                                </div>
                                             </div>
 
-                                            <Transition name="dropdown-fade">
-                                                <div v-if="showDropdown && filteredSources.length > 0" class="autocomplete-dropdown">
-                                                    <div
-                                                        v-for="(source, index) in filteredSources"
-                                                        :key="source"
-                                                        class="autocomplete-item"
-                                                        :class="{ highlighted: index === highlightedIndex }"
-                                                        @click="selectSource(source)"
-                                                        @mouseenter="highlightedIndex = index"
-                                                    >
-                                                        <i class="fa-solid fa-circle-dot item-icon"></i>
-                                                        <span class="item-text">{{ source }}</span>
-                                                        <i v-if="form.client.source === source" class="fa-solid fa-check item-check"></i>
-                                                    </div>
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Контактное лицо</label>
+                                                <div class="input-wrapper">
+                                                    <i class="fa-solid fa-user input-icon"></i>
+                                                    <input v-model="form.client.contact_person" type="text" class="custom-input" placeholder="Иванов Иван">
                                                 </div>
-                                            </Transition>
-                                        </div>
-                                        <div class="input-hint">
-                                            <i class="fa-solid fa-circle-info me-1"></i>
-                                            Выберите из списка или введите новое значение
-                                        </div>
-                                    </div>
+                                            </div>
 
-                                    <div class="form-group full-width">
-                                        <label class="form-label-custom">Адрес</label>
-                                        <div class="input-wrapper">
-                                            <i class="fa-solid fa-location-dot input-icon"></i>
-                                            <input v-model="form.client.address" type="text" class="custom-input" placeholder="г. Москва, ул. Примерная, д. 1">
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Телефон</label>
+                                                <div class="input-wrapper">
+                                                    <i class="fa-solid fa-phone input-icon"></i>
+                                                    <input v-model="form.client.phone" type="text" class="custom-input" placeholder="+7 999 000-00-00">
+                                                </div>
+                                            </div>
+
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Источник лида</label>
+                                                <div class="autocomplete-wrapper" ref="sourceAutocomplete">
+                                                    <div class="input-wrapper">
+                                                        <i class="fa-solid fa-bullseye input-icon"></i>
+                                                        <input
+                                                            v-model="form.client.source"
+                                                            type="text"
+                                                            class="custom-input"
+                                                            placeholder="Начните вводить или выберите"
+                                                            @focus="showDropdown = true"
+                                                            @input="onSourceInput"
+                                                            @keydown.down="navigateDown"
+                                                            @keydown.up="navigateUp"
+                                                            @keydown.enter="selectHighlighted"
+                                                            @keydown.esc="showDropdown = false"
+                                                        >
+                                                        <button v-if="form.client.source" type="button" class="clear-btn" @click="form.client.source = ''" title="Очистить">
+                                                            <i class="fa-solid fa-xmark"></i>
+                                                        </button>
+                                                    </div>
+
+                                                    <Transition name="dropdown-fade">
+                                                        <div v-if="showDropdown && filteredSources.length > 0" class="autocomplete-dropdown">
+                                                            <div
+                                                                v-for="(source, index) in filteredSources"
+                                                                :key="source"
+                                                                class="autocomplete-item"
+                                                                :class="{ highlighted: index === highlightedIndex }"
+                                                                @click="selectSource(source)"
+                                                                @mouseenter="highlightedIndex = index"
+                                                            >
+                                                                <i class="fa-solid fa-circle-dot item-icon"></i>
+                                                                <span class="item-text">{{ source }}</span>
+                                                                <i v-if="form.client.source === source" class="fa-solid fa-check item-check"></i>
+                                                            </div>
+                                                        </div>
+                                                    </Transition>
+                                                </div>
+                                                <div class="input-hint">
+                                                    <i class="fa-solid fa-circle-info me-1"></i>
+                                                    Выберите из списка или введите новое значение
+                                                </div>
+                                            </div>
+
+                                            <div class="form-group full-width">
+                                                <label class="form-label-custom">Адрес</label>
+                                                <div class="input-wrapper">
+                                                    <i class="fa-solid fa-location-dot input-icon"></i>
+                                                    <input v-model="form.client.address" type="text" class="custom-input" placeholder="г. Москва, ул. Примерная, д. 1">
+                                                </div>
+                                            </div>
                                         </div>
+
                                     </div>
-                                </div>
+                                </Transition>
                             </div>
 
                             <!-- СЕКЦИЯ: Сделка -->
@@ -204,46 +250,137 @@
                                         <h4 class="section-title">Сделка</h4>
                                         <p class="section-desc">Условия оказания услуг</p>
                                     </div>
+
+                                    <button
+                                        type="button"
+                                        class="section-collapse-btn"
+                                        :aria-expanded="expandedSections.deal"
+                                        @click="expandedSections.deal = !expandedSections.deal"
+                                        :title="expandedSections.deal ? 'Свернуть секцию' : 'Развернуть секцию'"
+                                    >
+                                        <span>{{ expandedSections.deal ? 'Свернуть' : 'Развернуть' }}</span>
+                                        <i class="fa-solid fa-chevron-down" :class="{ rotated: expandedSections.deal }"></i>
+                                    </button>
                                 </div>
+                                <Transition name="section-collapse">
+                                    <div v-show="expandedSections.deal" class="section-collapse-content">
 
-                                <div class="form-grid">
-                                    <div class="form-group">
-                                        <label class="form-label-custom">Вид услуги</label>
-                                        <div class="input-wrapper">
-                                            <i class="fa-solid fa-box input-icon"></i>
-                                            <input
-                                                v-model="form.client.placement_type"
-                                                type="text"
-                                                class="custom-input"
-                                                placeholder="Стандарт, Премиум..."
-                                            >
+                                        <div class="form-grid">
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Вид услуги</label>
+                                                <div class="input-wrapper">
+                                                    <i class="fa-solid fa-box input-icon"></i>
+                                                    <input
+                                                        v-model="form.client.placement_type"
+                                                        type="text"
+                                                        class="custom-input"
+                                                        placeholder="Стандарт, Премиум..."
+                                                    >
+                                                </div>
+                                            </div>
+
+                                            <div class="form-group full-width">
+                                                <label class="form-label-custom">Комментарий к сделке</label>
+                                                <textarea
+                                                    v-model="form.client.deal_comment"
+                                                    class="custom-textarea"
+                                                    rows="3"
+                                                    placeholder="Дополнительная информация о сделке..."
+                                                ></textarea>
+                                            </div>
                                         </div>
+
+                                    </div>
+                                </Transition>
+                            </div>
+
+                            <!-- СЕКЦИЯ: Финансы и документы -->
+                            <div class="form-section">
+                                <div class="section-header">
+                                    <div class="section-icon deal-icon"><i class="fa-solid fa-calculator"></i></div>
+                                    <div>
+                                        <h4 class="section-title">Финансы и документы</h4>
+                                        <p class="section-desc">Распределение оплаты, состояние расчётов и документы по сделке</p>
                                     </div>
 
-                                    <div class="form-group">
-                                        <label class="form-label-custom">Стоимость услуги (₽)</label>
-                                        <div class="input-wrapper">
-                                            <i class="fa-solid fa-ruble-sign input-icon"></i>
-                                            <input
-                                                v-model="form.client.cost"
-                                                type="number"
-                                                step="0.01"
-                                                class="custom-input"
-                                                placeholder="0.00"
-                                            >
-                                        </div>
-                                    </div>
-
-                                    <div class="form-group full-width">
-                                        <label class="form-label-custom">Комментарий к сделке</label>
-                                        <textarea
-                                            v-model="form.client.deal_comment"
-                                            class="custom-textarea"
-                                            rows="3"
-                                            placeholder="Дополнительная информация о сделке..."
-                                        ></textarea>
-                                    </div>
+                                    <button
+                                        type="button"
+                                        class="section-collapse-btn"
+                                        :aria-expanded="expandedSections.finance"
+                                        @click="expandedSections.finance = !expandedSections.finance"
+                                        :title="expandedSections.finance ? 'Свернуть секцию' : 'Развернуть секцию'"
+                                    >
+                                        <span>{{ expandedSections.finance ? 'Свернуть' : 'Развернуть' }}</span>
+                                        <i class="fa-solid fa-chevron-down" :class="{ rotated: expandedSections.finance }"></i>
+                                    </button>
                                 </div>
+                                <Transition name="section-collapse">
+                                    <div v-show="expandedSections.finance" class="section-collapse-content">
+                                        <div class="form-grid">
+                                            <div class="form-group full-width">
+                                                <label class="form-label-custom">Тип клиента <span class="required">*</span></label>
+                                                <div class="custom-select-wrapper">
+                                                    <select v-model="form.client.client_type" class="custom-select" required>
+                                                        <option value="our_business">Клиент от "Мой бизнес" (100% оплата нашей компанией)</option>
+                                                        <option value="placement_copay">Клиент с доплатой за размещение</option>
+                                                    </select>
+                                                    <i class="fa-solid fa-chevron-down select-icon"></i>
+                                                </div>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Стоимость размещения (₽)</label>
+                                                <div class="input-wrapper"><i class="fa-solid fa-ruble-sign input-icon"></i>
+                                                    <input v-model="form.client.cost" type="number" min="0" step="0.01" class="custom-input" placeholder="0.00">
+                                                </div>
+                                                <small class="input-hint">Общая стоимость размещения</small>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Сумма оплаты клиента (₽)</label>
+                                                <div class="input-wrapper"><i class="fa-solid fa-ruble-sign input-icon"></i>
+                                                    <input v-model="form.client.client_payment_amount" type="number" min="0" step="0.01" class="custom-input" placeholder="0.00">
+                                                </div>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Сумма оплаты нашей компании (₽)</label>
+                                                <div class="input-wrapper"><i class="fa-solid fa-ruble-sign input-icon"></i>
+                                                    <input v-model="form.client.company_payment_amount" type="number" min="0" step="0.01" class="custom-input" placeholder="0.00">
+                                                </div>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Статус оплаты</label>
+                                                <div class="custom-select-wrapper">
+                                                    <select v-model="form.client.payment_status" class="custom-select">
+                                                        <option value="unpaid">Не оплачено</option>
+                                                        <option value="pending">Ожидается оплата</option>
+                                                        <option value="partial">Оплачено частично</option>
+                                                        <option value="paid">Оплачено полностью</option>
+                                                    </select><i class="fa-solid fa-chevron-down select-icon"></i>
+                                                </div>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Статус договора</label>
+                                                <div class="custom-select-wrapper">
+                                                    <select v-model="form.client.contract_status" class="custom-select">
+                                                        <option value="not_prepared">Не подготовлен</option>
+                                                        <option value="sent">Отправлен клиенту</option>
+                                                        <option value="signed">Подписан</option>
+                                                    </select><i class="fa-solid fa-chevron-down select-icon"></i>
+                                                </div>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label-custom">Статус акта выполненных работ</label>
+                                                <div class="custom-select-wrapper">
+                                                    <select v-model="form.client.act_status" class="custom-select">
+                                                        <option value="not_prepared">Не подготовлен</option>
+                                                        <option value="sent">Отправлен клиенту</option>
+                                                        <option value="signed">Подписан</option>
+                                                    </select><i class="fa-solid fa-chevron-down select-icon"></i>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </Transition>
                             </div>
 
                             <!-- СЕКЦИЯ: Ссылки (отдельная) -->
@@ -261,76 +398,92 @@
                                         </h4>
                                         <p class="section-desc">Добавьте ссылки на ресурсы клиента</p>
                                     </div>
-                                </div>
 
-                                <!-- Добавление ссылки -->
-                                <div class="add-link-row">
-                                    <div class="input-wrapper flex-grow">
-                                        <i class="fa-solid fa-link input-icon"></i>
-                                        <input
-                                            type="text"
-                                            class="custom-input"
-                                            placeholder="https://..."
-                                            v-model="newLinkUrl"
-                                            @keyup.enter="addLink"
-                                        >
-                                    </div>
-                                    <div class="input-wrapper" style="width: 200px;">
-                                        <i class="fa-solid fa-tag input-icon"></i>
-                                        <input
-                                            type="text"
-                                            class="custom-input"
-                                            placeholder="Название (необязательно)"
-                                            v-model="newLinkTitle"
-                                            @keyup.enter="addLink"
-                                        >
-                                    </div>
                                     <button
                                         type="button"
-                                        class="btn-add-link"
-                                        @click="addLink"
-                                        :disabled="!newLinkUrl.trim()"
+                                        class="section-collapse-btn"
+                                        :aria-expanded="expandedSections.links"
+                                        @click="expandedSections.links = !expandedSections.links"
+                                        :title="expandedSections.links ? 'Свернуть секцию' : 'Развернуть секцию'"
                                     >
-                                        <i class="fa-solid fa-plus"></i>
-                                        <span>Добавить</span>
+                                        <span>{{ expandedSections.links ? 'Свернуть' : 'Развернуть' }}</span>
+                                        <i class="fa-solid fa-chevron-down" :class="{ rotated: expandedSections.links }"></i>
                                     </button>
                                 </div>
+                                <Transition name="section-collapse">
+                                    <div v-show="expandedSections.links" class="section-collapse-content">
 
-                                <!-- Список ссылок -->
-                                <div v-if="links.length > 0" class="links-list">
-                                    <div
-                                        v-for="(link, index) in links"
-                                        :key="index"
-                                        class="link-item"
-                                    >
-                                        <i class="fa-solid fa-globe link-icon"></i>
-                                        <div class="link-content">
-                                            <div class="link-title">{{ link.title || link.url }}</div>
-                                            <div class="link-url">{{ link.url }}</div>
+                                        <!-- Добавление ссылки -->
+                                        <div class="add-link-row">
+                                            <div class="input-wrapper flex-grow">
+                                                <i class="fa-solid fa-link input-icon"></i>
+                                                <input
+                                                    type="text"
+                                                    class="custom-input"
+                                                    placeholder="https://..."
+                                                    v-model="newLinkUrl"
+                                                    @keyup.enter="addLink"
+                                                >
+                                            </div>
+                                            <div class="input-wrapper" style="width: 200px;">
+                                                <i class="fa-solid fa-tag input-icon"></i>
+                                                <input
+                                                    type="text"
+                                                    class="custom-input"
+                                                    placeholder="Название (необязательно)"
+                                                    v-model="newLinkTitle"
+                                                    @keyup.enter="addLink"
+                                                >
+                                            </div>
+                                            <button
+                                                type="button"
+                                                class="btn-add-link"
+                                                @click="addLink"
+                                                :disabled="!newLinkUrl.trim()"
+                                            >
+                                                <i class="fa-solid fa-plus"></i>
+                                                <span>Добавить</span>
+                                            </button>
                                         </div>
-                                        <a
-                                            v-if="link.url"
-                                            :href="link.url"
-                                            target="_blank"
-                                            class="link-action-btn"
-                                            title="Открыть"
-                                        >
-                                            <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                                        </a>
-                                        <button
-                                            type="button"
-                                            class="link-action-btn link-action-remove"
-                                            @click="removeLink(index)"
-                                            title="Удалить"
-                                        >
-                                            <i class="fa-solid fa-trash-can"></i>
-                                        </button>
+
+                                        <!-- Список ссылок -->
+                                        <div v-if="links.length > 0" class="links-list">
+                                            <div
+                                                v-for="(link, index) in links"
+                                                :key="index"
+                                                class="link-item"
+                                            >
+                                                <i class="fa-solid fa-globe link-icon"></i>
+                                                <div class="link-content">
+                                                    <div class="link-title">{{ link.title || link.url }}</div>
+                                                    <div class="link-url">{{ link.url }}</div>
+                                                </div>
+                                                <a
+                                                    v-if="link.url"
+                                                    :href="link.url"
+                                                    target="_blank"
+                                                    class="link-action-btn"
+                                                    title="Открыть"
+                                                >
+                                                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                                </a>
+                                                <button
+                                                    type="button"
+                                                    class="link-action-btn link-action-remove"
+                                                    @click="removeLink(index)"
+                                                    title="Удалить"
+                                                >
+                                                    <i class="fa-solid fa-trash-can"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div v-else class="empty-links">
+                                            <i class="fa-solid fa-link"></i>
+                                            <p>Пока нет ссылок. Добавьте первую!</p>
+                                        </div>
+
                                     </div>
-                                </div>
-                                <div v-else class="empty-links">
-                                    <i class="fa-solid fa-link"></i>
-                                    <p>Пока нет ссылок. Добавьте первую!</p>
-                                </div>
+                                </Transition>
                             </div>
 
                             <!-- СЕКЦИЯ: Партнёр (отдельная, внизу) -->
@@ -343,20 +496,36 @@
                                         <h4 class="section-title">Партнёр / реферал</h4>
                                         <p class="section-desc">Информация о партнёре, приведшем клиента</p>
                                     </div>
-                                </div>
 
-                                <div class="form-group">
-                                    <label class="form-label-custom">Имя партнёра</label>
-                                    <div class="input-wrapper">
-                                        <i class="fa-solid fa-user-tie input-icon"></i>
-                                        <input
-                                            v-model="form.client.partner"
-                                            type="text"
-                                            class="custom-input"
-                                            placeholder="Имя партнёра или реферала"
-                                        >
-                                    </div>
+                                    <button
+                                        type="button"
+                                        class="section-collapse-btn"
+                                        :aria-expanded="expandedSections.partner"
+                                        @click="expandedSections.partner = !expandedSections.partner"
+                                        :title="expandedSections.partner ? 'Свернуть секцию' : 'Развернуть секцию'"
+                                    >
+                                        <span>{{ expandedSections.partner ? 'Свернуть' : 'Развернуть' }}</span>
+                                        <i class="fa-solid fa-chevron-down" :class="{ rotated: expandedSections.partner }"></i>
+                                    </button>
                                 </div>
+                                <Transition name="section-collapse">
+                                    <div v-show="expandedSections.partner" class="section-collapse-content">
+
+                                        <div class="form-group">
+                                            <label class="form-label-custom">Имя партнёра</label>
+                                            <div class="input-wrapper">
+                                                <i class="fa-solid fa-user-tie input-icon"></i>
+                                                <input
+                                                    v-model="form.client.partner"
+                                                    type="text"
+                                                    class="custom-input"
+                                                    placeholder="Имя партнёра или реферала"
+                                                >
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </Transition>
                             </div>
 
                             <!-- СЕКЦИЯ: Подзадачи -->
@@ -374,78 +543,104 @@
                                         </h4>
                                         <p class="section-desc">Разбейте работу с клиентом на этапы</p>
                                     </div>
-                                </div>
 
-                                <!-- Добавление подзадачи -->
-                                <div class="add-subtask-row">
-                                    <div class="input-wrapper flex-grow">
-                                        <i class="fa-solid fa-plus input-icon"></i>
-                                        <input
-                                            type="text"
-                                            class="custom-input"
-                                            placeholder="Новая подзадача"
-                                            v-model="newSubtaskText"
-                                            @keyup.enter="addSubtask"
-                                        >
-                                    </div>
                                     <button
                                         type="button"
-                                        class="btn-add-subtask"
-                                        @click="addSubtask"
-                                        :disabled="!newSubtaskText.trim()"
+                                        class="section-collapse-btn"
+                                        :aria-expanded="expandedSections.subtasks"
+                                        @click="expandedSections.subtasks = !expandedSections.subtasks"
+                                        :title="expandedSections.subtasks ? 'Свернуть секцию' : 'Развернуть секцию'"
                                     >
-                                        <i class="fa-solid fa-plus"></i>
-                                        <span>Добавить</span>
+                                        <span>{{ expandedSections.subtasks ? 'Свернуть' : 'Развернуть' }}</span>
+                                        <i class="fa-solid fa-chevron-down" :class="{ rotated: expandedSections.subtasks }"></i>
                                     </button>
                                 </div>
+                                <Transition name="section-collapse">
+                                    <div v-show="expandedSections.subtasks" class="section-collapse-content">
 
-                                <!-- Список подзадач -->
-                                <div v-if="form.subtasks.length > 0" class="subtasks-list" ref="subtasksList">
-                                    <div
-                                        v-for="(sub, index) in form.subtasks"
-                                        :key="sub.id || index"
-                                        class="subtask-item"
-                                        :class="{ completed: sub.done }"
-                                    >
+                                        <!-- Добавление подзадачи -->
+                                        <div class="add-subtask-row">
+                                            <div class="input-wrapper flex-grow">
+                                                <i class="fa-solid fa-plus input-icon"></i>
+                                                <input
+                                                    type="text"
+                                                    class="custom-input"
+                                                    placeholder="Новая подзадача"
+                                                    v-model="newSubtaskText"
+                                                    @keyup.enter="addSubtask"
+                                                >
+                                            </div>
+                                            <button
+                                                type="button"
+                                                class="btn-add-subtask"
+                                                @click="addSubtask"
+                                                :disabled="!newSubtaskText.trim()"
+                                            >
+                                                <i class="fa-solid fa-plus"></i>
+                                                <span>Добавить</span>
+                                            </button>
+                                        </div>
+
+                                        <!-- Список подзадач -->
+                                        <div v-if="form.subtasks.length > 0" class="subtasks-list" ref="subtasksList">
+                                            <div
+                                                v-for="(sub, index) in form.subtasks"
+                                                :key="sub.id || index"
+                                                class="subtask-item"
+                                                :class="{ completed: sub.done }"
+                                            >
                                         <span class="drag-handle" title="Перетащите для изменения порядка">
                                             <i class="fa-solid fa-grip-vertical"></i>
                                         </span>
-                                        <label class="subtask-checkbox-wrapper">
-                                            <input
-                                                type="checkbox"
-                                                class="subtask-checkbox"
-                                                v-model="sub.done"
-                                            >
-                                            <span class="custom-checkmark">
+                                                <label class="subtask-checkbox-wrapper">
+                                                    <input
+                                                        type="checkbox"
+                                                        class="subtask-checkbox"
+                                                        v-model="sub.done"
+                                                    >
+                                                    <span class="custom-checkmark">
                                                 <i v-if="sub.done" class="fa-solid fa-check"></i>
                                             </span>
-                                        </label>
-                                        <span class="subtask-text">{{ sub.text }}</span>
-                                        <button
-                                            type="button"
-                                            class="btn-remove-subtask"
-                                            @click="removeSubtask(index)"
-                                            title="Удалить подзадачу"
-                                        >
-                                            <i class="fa-solid fa-trash-can"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div v-else class="empty-subtasks">
-                                    <i class="fa-regular fa-clipboard"></i>
-                                    <p>Пока нет подзадач. Добавьте первую!</p>
-                                </div>
+                                                </label>
+                                                <span class="subtask-text">{{ sub.text }}</span>
+                                                <button
+                                                    type="button"
+                                                    class="btn-remove-subtask"
+                                                    @click="removeSubtask(index)"
+                                                    title="Удалить подзадачу"
+                                                >
+                                                    <i class="fa-solid fa-trash-can"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div v-else class="empty-subtasks">
+                                            <i class="fa-regular fa-clipboard"></i>
+                                            <p>Пока нет подзадач. Добавьте первую!</p>
+                                        </div>
 
-                                <!-- Кастомные поля для клиента -->
-                                <CustomFieldsRenderer
-                                    v-if="clientSections.length > 0"
-                                    :sections="clientSections"
-                                    target="client"
-                                    v-model="form.client.custom_data"
-                                />
+                                        <!-- Кастомные поля для клиента -->
+                                        <CustomFieldsRenderer
+                                            v-if="clientSections.length > 0"
+                                            :sections="clientSections"
+                                            target="client"
+                                            v-model="form.client.custom_data"
+                                        />
+
+                                    </div>
+                                </Transition>
                             </div>
 
                         </form>
+                    </div>
+
+                    <!-- TAB: ПЛАТЕЖИ И СЧЕТА -->
+                    <div v-if="isEdit && activeTab === 'finance' && client?.id">
+                        <ClientFinancePanel :board-uuid="boardUuid" :client-id="client.id" :client="client" />
+                    </div>
+
+                    <!-- TAB: НАПОМИНАНИЯ -->
+                    <div v-if="isEdit && activeTab === 'reminders'">
+                        <ClientRemindersPanel :board-uuid="boardUuid" :task="task" @updated="$emit('reminders-updated')" />
                     </div>
 
                     <!-- TAB: ИСТОРИЯ -->
@@ -484,12 +679,15 @@
 <script>
 import { useKanbanStore } from '@/stores/kanban/useKanbanStore.js'
 import ClientTimeline from '@/Components/Kanban/Clients/ClientTimeline.vue'
+import ClientRemindersPanel from '@/Components/Kanban/Reminders/ClientRemindersPanel.vue'
+import ClientFinancePanel from '@/Components/Kanban/Clients/ClientFinancePanel.vue'
 import CustomFieldsRenderer from '@/Components/Kanban/Support/CustomFieldsRenderer.vue'
 import Sortable from 'sortablejs'
 
 export default {
     components: {
-        ClientTimeline,CustomFieldsRenderer
+        ClientTimeline,
+        ClientRemindersPanel, ClientFinancePanel, CustomFieldsRenderer
     },
     props: {
         boardUuid: { type: String, required: true },
@@ -499,7 +697,7 @@ export default {
         client: { type: Object, default: null },
         task: { type: Object, default: null }
     },
-    emits: ['close', 'created', 'updated'],
+    emits: ['close', 'created', 'updated', 'reminders-updated'],
 
     setup() {
         return { store: useKanbanStore() }
@@ -514,6 +712,15 @@ export default {
             highlightedIndex: -1,
             activeTab: 'form',
             activitiesCount: 0,
+            expandedSections: {
+                stage: false,
+                info: false,
+                deal: false,
+                finance: false,
+                links: false,
+                partner: false,
+                subtasks: false
+            },
             newSubtaskText: '',
 
             newLinkUrl: '',
@@ -538,7 +745,13 @@ export default {
                     source: '',
                     address: '',
                     placement_type: '', // Вид услуги
-                    cost: null,         // Стоимость услуги
+                    cost: null,         // Стоимость размещения
+                    client_type: 'our_business',
+                    client_payment_amount: null,
+                    company_payment_amount: null,
+                    payment_status: 'unpaid',
+                    contract_status: 'not_prepared',
+                    act_status: 'not_prepared',
                     partner: '',
                     deal_comment: '',
                     links: [],
@@ -693,7 +906,13 @@ export default {
                 source: client.source || '',
                 address: client.address || '',
                 placement_type: client.placement_type || '',
-                cost: client.cost || null,
+                cost: client.cost ?? null,
+                client_type: client.client_type || 'our_business',
+                client_payment_amount: client.client_payment_amount ?? null,
+                company_payment_amount: client.company_payment_amount ?? null,
+                payment_status: client.payment_status || 'unpaid',
+                contract_status: client.contract_status || 'not_prepared',
+                act_status: client.act_status || 'not_prepared',
                 partner: client.partner || '',
                 deal_comment: client.deal_comment || '',
                 links: client.links || []
@@ -797,6 +1016,12 @@ export default {
                 address: '',
                 placement_type: '',
                 cost: null,
+                client_type: 'our_business',
+                client_payment_amount: null,
+                company_payment_amount: null,
+                payment_status: 'unpaid',
+                contract_status: 'not_prepared',
+                act_status: 'not_prepared',
                 partner: '',
                 deal_comment: '',
                 links: [],
@@ -850,10 +1075,10 @@ export default {
                     }
 
                     response = await axios.put(`/api/tasks/${this.task.id}`, payload)
-                    this.$emit('updated', response.data)
+                    this.$emit('updated', response.data?.task || response.data)
                 } else {
                     response = await axios.post(`/api/boards/${this.boardUuid}/tasks`, this.form)
-                    this.$emit('created', response.data)
+                    this.$emit('created', response.data?.task || response.data)
                 }
 
                 this.close()
@@ -1099,13 +1324,19 @@ export default {
 .modal-window {
     background: #ffffff;
     border-radius: 20px;
-    width: 700px;
-    max-width: 100%;
-    max-height: 90vh;
+
+    width: min(1100px, calc(100vw - 48px));
+    max-width: 1100px;
+    min-width: 0;
+
+    max-height: 92vh;
     display: flex;
     flex-direction: column;
+
     box-shadow: 0 25px 80px rgba(0, 0, 0, 0.3);
     animation: modalSlideUp 0.3s ease;
+    overflow: hidden;
+    box-sizing: border-box;
 }
 
 @keyframes modalSlideUp {
@@ -1178,13 +1409,53 @@ export default {
 
 .modal-tabs {
     display: flex;
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    width: 100%;
+    box-sizing: border-box;
+    position: relative;
+    z-index: 2;
+    flex-wrap: nowrap;
+    align-items: stretch;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
     padding: 16px 28px 0;
     background: #f8f9fa;
     border-bottom: 1px solid #e9ecef;
+
+    /* Горизонтальная прокрутка вкладок */
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+.modal-tabs::-webkit-scrollbar {
+    height: 5px;
+}
+
+.modal-tabs::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.modal-tabs::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+}
+
+.modal-tabs::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
 }
 
 .tab-btn {
+    display: inline-flex;
+    flex: 0 0 auto;
+    visibility: visible;
+    opacity: 1;
+    white-space: nowrap;
     padding: 10px 20px;
     border: none;
     background: transparent;
@@ -1502,14 +1773,37 @@ export default {
 .autocomplete-dropdown::-webkit-scrollbar-thumb:hover { background: #adb5bd; }
 
 @media (max-width: 768px) {
-    .modal-window { width: 100%; max-height: 95vh; border-radius: 16px; }
+
+    .modal-window {
+        width: calc(100vw - 20px);
+        max-width: none;
+        max-height: 95vh;
+        border-radius: 16px;
+    }
+
     .modal-header-custom { padding: 10px; border-radius: 16px 16px 0 0; }
     .header-icon { width: 48px; height: 48px; font-size: 20px; }
     .modal-title-text { font-size: 18px; }
     .modal-body-custom { padding: 20px; }
     .form-grid { grid-template-columns: 1fr; }
-    .modal-tabs { padding: 12px 10px 0; }
-    .tab-btn { padding: 8px 16px; font-size: 13px; }
+    .modal-tabs {
+        display: flex;
+        flex: 0 0 auto;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 12px 10px 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        flex-wrap: nowrap;
+        scroll-snap-type: x proximity;
+    }
+    .tab-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        scroll-snap-align: start;
+        padding: 8px 16px;
+        font-size: 13px;
+    }
     .modal-footer-custom { padding: 16px 10px; border-radius: 0 0 16px 16px; }
     .btn-footer { flex: 1; }
     .add-subtask-row { flex-direction: column; }
@@ -1667,6 +1961,68 @@ export default {
     background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
     color: white;
     box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
+}
+
+
+/* === СВОРАЧИВАЕМЫЕ СЕКЦИИ ФОРМЫ === */
+.section-header {
+    position: relative;
+}
+
+.section-collapse-btn {
+    margin-left: auto;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 11px;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    background: #f8fafc;
+    color: #64748b;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .2s, color .2s, border-color .2s;
+}
+
+.section-collapse-btn:hover {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    color: #4f46e5;
+}
+
+.section-collapse-btn i {
+    transition: transform .22s ease;
+}
+
+.section-collapse-btn i.rotated {
+    transform: rotate(180deg);
+}
+
+.section-collapse-content {
+    min-width: 0;
+}
+
+.section-collapse-enter-active,
+.section-collapse-leave-active {
+    transition: opacity .18s ease, transform .18s ease;
+}
+
+.section-collapse-enter-from,
+.section-collapse-leave-to {
+    opacity: 0;
+    transform: translateY(-5px);
+}
+
+@media (max-width: 576px) {
+    .section-collapse-btn {
+        padding: 7px 9px;
+        gap: 5px;
+        font-size: 11px;
+    }
 }
 
 @media (max-width: 768px) {

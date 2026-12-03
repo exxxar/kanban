@@ -32,6 +32,7 @@ class HomeController extends Controller
         $board = Board::create([
             'uuid' => Str::uuid(),
             'title' => 'Новая доска',
+            'owner_id' => $request->user()?->id,
             'description' => 'Выберите шаблон'
         ]);
 

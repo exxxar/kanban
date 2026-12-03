@@ -68,6 +68,7 @@ class KanbanController extends Controller
             'uuid' => Str::uuid(),
             'title' => $request->title,
             'description' => $request->description,
+            'owner_id' => $request->user()?->id,
             'config' => $request->config ?? []
         ]);
     }
@@ -133,6 +134,13 @@ class KanbanController extends Controller
             'client.cost' => 'nullable|numeric',
             'client.placement_type' => 'nullable|string',
             'client.custom_data' => 'nullable|array', // ← НОВОЕ
+
+        /*    'client.client_type' => 'required|in:our_business,placement_copay',
+            'client.client_payment_amount' => 'nullable|numeric|min:0',
+            'client.company_payment_amount' => 'nullable|numeric|min:0',
+            'client.payment_status' => 'required|in:unpaid,pending,partial,paid',
+            'client.contract_status' => 'required|in:not_prepared,sent,signed',
+            'client.act_status' => 'required|in:not_prepared,sent,signed',*/
         ]);
 
         $board = Board::where('uuid', $uuid)->firstOrFail();
@@ -214,6 +222,13 @@ class KanbanController extends Controller
             'tag_ids' => 'nullable|array',
             'tag_ids.*' => 'exists:tags,id',
             'custom_data' => 'nullable|array', // ← НОВОЕ
+
+            'client.client_type' => 'required|in:our_business,placement_copay',
+            'client.client_payment_amount' => 'nullable|numeric|min:0',
+            'client.company_payment_amount' => 'nullable|numeric|min:0',
+            'client.payment_status' => 'required|in:unpaid,pending,partial,paid',
+            'client.contract_status' => 'required|in:not_prepared,sent,signed',
+            'client.act_status' => 'required|in:not_prepared,sent,signed',
         ];
 
         if ($isClient) {

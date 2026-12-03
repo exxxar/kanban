@@ -58,6 +58,14 @@
 
                     <button
                         class="tab-btn"
+                        :class="{ active: activeTab === 'access' }"
+                        @click="activeTab = 'access'"
+                    >
+                        <i class="fa-solid fa-shield-halved me-2"></i>
+                        Управление доской
+                    </button>
+                    <button
+                        class="tab-btn"
                         :class="{ active: activeTab === 'categories' }"
                         @click="activeTab = 'categories'"
                     >
@@ -446,6 +454,10 @@
                     <div v-if="activeTab === 'categories'" class="tab-content">
                         <CustomCategoriesSettings v-model="settings.custom_categories" />
                     </div>
+
+                    <div v-if="activeTab === 'access'" class="tab-content">
+                        <BoardAccessSettings :board-uuid="boardStore.board.uuid" />
+                    </div>
                 </div>
 
                 <!-- FOOTER -->
@@ -474,11 +486,12 @@
 import { useKanbanStore } from "@/stores/kanban/useKanbanStore.js"
 import CustomFieldsSettings from '@/Components/Kanban/Support/CustomFieldsSettings.vue'
 import CustomCategoriesSettings from "@/Components/Kanban/Support/CustomCategoriesSettings.vue";
+import BoardAccessSettings from '@/Components/Kanban/Settings/BoardAccessSettings.vue'
 export default {
     name: 'BoardSettings',
 
     components:{
-        CustomFieldsSettings, CustomCategoriesSettings
+        CustomFieldsSettings, CustomCategoriesSettings, BoardAccessSettings
     },
     data() {
         return {

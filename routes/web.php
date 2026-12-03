@@ -3,6 +3,8 @@
 use App\Http\Controllers\ManifestController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\BoardController;
+use App\Http\Controllers\BoardAccessController;
 use App\Models\ApiToken;
 use App\Models\Board;
 use App\Services\TaskApiTester;
@@ -17,20 +19,34 @@ use Inertia\Inertia;
 | Web Routes
 |--------------------------------------------------------------------------
 |
-| Here is where you can register web routes for your application. These
-| routes are loaded by the RouteServiceProvider within a group which
-| contains the "web" middleware group. Now create something great!
+| Here is where you can register web routes for your application.
 |
 */
-// routes/web.php
-
-use App\Http\Controllers\BoardController;
 
 Route::post('/board/join', [BoardController::class, 'join'])
     ->name('board.join');
 
+// Закрепление доски доступно без предварительной авторизации.
+// Защита: CSRF, ограничение частоты запросов и проверка владельца в транзакции.
+Route::post('/board/{uuid}/claim', [BoardAccessController::class, 'claim'])
+    ->middleware('throttle:10,1')
+    ->name('board.claim');
+
 Route::get('/board/{uuid}', [BoardController::class, 'show'])
+    ->middleware('board.access')
     ->name('board.show');
+
+// Управление доступом доски использует браузерную сессию Laravel.
+// URL оставлены прежними (/api/boards/...), чтобы не менять frontend.
+Route::prefix('api/boards')->middleware('board.access')->group(function () {
+    Route::get('{uuid}/access', [BoardAccessController::class, 'show']);
+    Route::put('{uuid}/access', [BoardAccessController::class, 'updateAccess']);
+    Route::post('{uuid}/access/members', [BoardAccessController::class, 'invite']);
+    Route::post('{uuid}/access/members/bulk', [BoardAccessController::class, 'inviteBatch']);
+    Route::patch('{uuid}/access/members/{userId}', [BoardAccessController::class, 'updateMember']);
+    Route::delete('{uuid}/access/members/{userId}', [BoardAccessController::class, 'removeMember']);
+    Route::get('{uuid}/access/roles', [BoardAccessController::class, 'roles']);
+});
 
 Route::get('/sw.js', function () {
     $path = public_path('sw.js');
@@ -42,17 +58,13 @@ Route::get('/sw.js', function () {
     return response(file_get_contents($path), 200, [
         'Content-Type' => 'application/javascript',
         'Service-Worker-Allowed' => '/board/',
-        'Cache-Control' => 'no-cache, no-store, must-revalidate', // Важно! Чтобы обновления подхватывались
+        'Cache-Control' => 'no-cache, no-store, must-revalidate',
     ]);
 });
 
 Route::get('/manifest.json', [ManifestController::class, 'show']);
 
-
-
-
 Route::get('/', [HomeController::class, 'index']);
-
 
 Route::get('/dashboard', function () {
     return Inertia::render('Dashboard');
@@ -64,13 +76,11 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-
 use App\Mail\TaskCreatedMail;
 use App\Models\Task;
 use Illuminate\Support\Facades\Mail;
 
 Route::get('/test-mail', function () {
-
     $task = new Task([
         'title' => 'Тестовая задача через маршрут',
         'description' => 'Это описание тестовой задачи для проверки HTML-шаблона письма.',

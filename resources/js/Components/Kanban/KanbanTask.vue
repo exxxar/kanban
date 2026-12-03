@@ -7,63 +7,189 @@
         @drop.stop="$emit('drop', $event, task)"
         :class="cardClasses"
         class="kanban-task mb-3 rounded-3"
-        @dblclick="$emit('edit', task)">
-
-
+    >
         <div v-if="isClient" class="card-accent"></div>
 
         <!-- ШАПКА КАРТОЧКИ -->
         <div class="card-header-custom">
-            <!-- Drag handle -->
             <div class="drag-handle" title="Перетащите карточку">
                 <i class="fa-solid fa-grip-vertical"></i>
             </div>
 
-            <!-- Номер задачи -->
             <div class="task-number">
                 #{{ task.id }}
             </div>
 
-            <!-- Dropdown (справа) -->
-            <div class="task-dropdown-wrapper" @dragstart.stop @mousedown.stop>
-                <TaskActions
-                    :task="task"
-                    @edit-task="$emit('edit-task', task)"
-                    @edit-client="$emit('edit-client', task)"
-                    @chat="$emit('chat', task)"
-                    @duplicate="$emit('duplicate', task)"
-                    @delete="$emit('delete', task)"
-                />
-            </div>
+            <!-- Одна кнопка действий -->
+            <button
+                type="button"
+                class="task-menu-button"
+                title="Действия с карточкой"
+                @click.stop="showActionsModal = true"
+                @mousedown.stop
+                @dragstart.stop
+            >
+                <i class="fa-solid fa-ellipsis"></i>
+            </button>
         </div>
 
         <!-- ТЕЛО КАРТОЧКИ -->
-        <div class="card-body-custom">
-            <!-- Рендерим нужный тип карточки -->
+        <div class="card-body-custom" @click="handleCardBodyClick">
             <component
                 :is="cardComponent"
                 :task="task"
                 @update:showSubtasks="showSubtasks = $event"
             />
 
-            <TaskCounters
-                v-if="hasCounters"
-                :task="task"
-                :showSubtasks="showSubtasks"
-                @toggleSubtasks="showSubtasks = !showSubtasks"
-            />
+            <div @click.stop>
+                <TaskCounters
+                    v-if="hasCounters"
+                    :task="task"
+                    :showSubtasks="showSubtasks"
+                    @toggleSubtasks="showSubtasks = !showSubtasks"
+                />
+            </div>
 
-            <SubtasksList
-                v-if="showSubtasks && task.subtasks?.length"
-                :subtasks="task.subtasks"
-            />
+            <div @click.stop>
+                <SubtasksList
+                    v-if="showSubtasks && task.subtasks?.length"
+                    :subtasks="task.subtasks"
+                />
+            </div>
         </div>
+
+        <!-- МОДАЛЬНОЕ ОКНО ДЕЙСТВИЙ -->
+        <Teleport to="body">
+            <Transition name="actions-modal">
+                <div
+                    v-if="showActionsModal"
+                    class="task-actions-overlay"
+                    @click.self="closeActionsModal"
+                >
+                    <div
+                        class="task-actions-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="task-actions-title"
+                        @click.stop
+                    >
+                        <div class="actions-modal-header">
+                            <div>
+                                <h3 id="task-actions-title">
+                                    Действия с карточкой
+                                </h3>
+                                <p>
+                                    {{ isClient ? 'Клиент' : 'Задача' }} #{{ task.id }}
+                                </p>
+                            </div>
+
+                            <button
+                                type="button"
+                                class="actions-close-button"
+                                @click="closeActionsModal"
+                                aria-label="Закрыть"
+                            >
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <div class="actions-modal-body">
+                            <!-- Редактирование -->
+                            <button
+                                type="button"
+                                class="task-action-item"
+                                @click="performAction(isClient ? 'edit-client' : 'edit-task')"
+                            >
+                                <span class="action-icon action-edit">
+                                    <i class="fa-solid fa-pen-to-square"></i>
+                                </span>
+
+                                <span class="action-text">
+                                    <strong>
+                                        {{ isClient ? 'Редактировать клиента' : 'Редактировать задачу' }}
+                                    </strong>
+                                    <small>Изменить информацию и параметры</small>
+                                </span>
+
+                                <i class="fa-solid fa-chevron-right action-arrow"></i>
+                            </button>
+
+                            <!-- Чат -->
+                            <button
+                                type="button"
+                                class="task-action-item"
+                                @click="performAction('chat')"
+                            >
+                                <span class="action-icon action-chat">
+                                    <i class="fa-solid fa-comments"></i>
+                                </span>
+
+                                <span class="action-text">
+                                    <strong>Открыть чат</strong>
+                                    <small>Обсуждение и сообщения</small>
+                                </span>
+
+                                <i class="fa-solid fa-chevron-right action-arrow"></i>
+                            </button>
+
+                            <!-- Дублирование -->
+                            <button
+                                type="button"
+                                class="task-action-item"
+                                @click="performAction('duplicate')"
+                            >
+                                <span class="action-icon action-duplicate">
+                                    <i class="fa-solid fa-copy"></i>
+                                </span>
+
+                                <span class="action-text">
+                                    <strong>Дублировать</strong>
+                                    <small>Создать копию карточки</small>
+                                </span>
+
+                                <i class="fa-solid fa-chevron-right action-arrow"></i>
+                            </button>
+
+                            <div class="actions-divider"></div>
+
+                            <!-- Удаление -->
+                            <button
+                                type="button"
+                                class="task-action-item action-delete"
+                                @click="performAction('delete')"
+                            >
+                                <span class="action-icon">
+                                    <i class="fa-solid fa-trash"></i>
+                                </span>
+
+                                <span class="action-text">
+                                    <strong>Удалить карточку</strong>
+                                    <small>Удаление из доски</small>
+                                </span>
+
+                                <i class="fa-solid fa-chevron-right action-arrow"></i>
+                            </button>
+                        </div>
+
+                        <div class="actions-modal-footer">
+                            <button
+                                type="button"
+                                class="actions-cancel-button"
+                                @click="closeActionsModal"
+                            >
+                                Отмена
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </Transition>
+        </Teleport>
     </div>
 </template>
 
+
+
 <script>
-import TaskDropdown from '@/Components/Kanban/Tasks/TaskDropdown.vue';
-import TaskActions from '@/Components/Kanban/Tasks/TaskActions.vue';
 import ClientCard from '@/Components/Kanban/Clients/ClientCard.vue';
 import TaskCard from '@/Components/Kanban/Tasks/TaskCard.vue';
 import TaskCounters from '@/Components/Kanban/Tasks/TaskCounters.vue';
@@ -71,31 +197,49 @@ import SubtasksList from '@/Components/Kanban/Tasks/SubtasksList.vue';
 
 export default {
     components: {
-        TaskDropdown,
-        TaskActions,
         ClientCard,
         TaskCard,
         TaskCounters,
         SubtasksList
     },
+
     props: {
-        task: Object
-    },
-    emits: ['dragstart', 'drop', 'edit-client','edit-task','duplicate', 'delete', 'chat'], // ← ДОБАВИТЬ
-    data() {
-        return {
-            showSubtasks: false
+        task: {
+            type: Object,
+            required: true
         }
     },
+
+    emits: [
+        'dragstart',
+        'drop',
+        'edit',
+        'edit-client',
+        'edit-task',
+        'duplicate',
+        'delete',
+        'chat'
+    ],
+
+    data() {
+        return {
+            showSubtasks: false,
+            showActionsModal: false
+        };
+    },
+
     computed: {
         isClient() {
-            return this.task.type === 2 || !!this.task.client;
+            // Наличие связи client — основной признак клиентской карточки.
+            return !!this.task?.client;
         },
+
         cardComponent() {
             return this.isClient ? 'ClientCard' : 'TaskCard';
         },
+
         cardClasses() {
-            let classes = ['modern-card'];
+            const classes = ['modern-card'];
 
             if (this.isClient) {
                 classes.push('client-card');
@@ -105,15 +249,57 @@ export default {
 
             return classes;
         },
+
         hasCounters() {
-            return (this.task.subtasks?.length > 0)
-                || (this.task.comments_count > 0)
-                || (this.task.messages?.length > 0)
-                || (this.task.attachments?.length > 0);
+            return (
+                (this.task.subtasks?.length > 0) ||
+                (this.task.comments_count > 0) ||
+                (this.task.messages?.length > 0) ||
+                (this.task.attachments?.length > 0)
+            );
+        }
+    },
+
+    methods: {
+        handleCardBodyClick(event) {
+            // Не открываем редактор при нажатии на интерактивные элементы внутри карточки.
+            if (event.target.closest(
+                'button, a, input, select, textarea, [role="button"], [data-no-card-open]'
+            )) {
+                return;
+            }
+
+            this.openCardEditor();
+        },
+
+        openCardEditor() {
+            this.$emit(this.isClient ? 'edit-client' : 'edit-task', this.task);
+        },
+
+        closeActionsModal() {
+            this.showActionsModal = false;
+        },
+
+        performAction(action) {
+            const eventMap = {
+                'edit-client': 'edit-client',
+                'edit-task': 'edit-task',
+                chat: 'chat',
+                duplicate: 'duplicate',
+                delete: 'delete'
+            };
+
+            const eventName = eventMap[action];
+
+            if (!eventName) return;
+
+            this.closeActionsModal();
+            this.$emit(eventName, this.task);
         }
     }
-}
+};
 </script>
+
 
 <style scoped>
 /* === БАЗОВЫЕ СТИЛИ КАРТОЧКИ === */
@@ -228,4 +414,245 @@ export default {
 .unviewed-card .card-header-custom {
     background: linear-gradient(135deg, #ffe5e5 0%, #fff5f5 100%);
 }
+
+
+/* Кнопка действий */
+.task-menu-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #64748b;
+    font-size: 17px;
+    cursor: pointer;
+    transition: all .2s ease;
+}
+
+.task-menu-button:hover {
+    background: #e8edf5;
+    border-color: #dce3ed;
+    color: #334155;
+}
+
+/* Затемнение */
+.task-actions-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 11000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, .48);
+    backdrop-filter: blur(4px);
+}
+
+/* Модальное окно */
+.task-actions-modal {
+    width: 100%;
+    max-width: 390px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,.6);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 24px 70px rgba(15,23,42,.22);
+}
+
+.actions-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 20px;
+    border-bottom: 1px solid #edf0f4;
+}
+
+.actions-modal-header h3 {
+    margin: 0;
+    color: #1e293b;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.actions-modal-header p {
+    margin: 4px 0 0;
+    color: #94a3b8;
+    font-size: 11px;
+}
+
+.actions-close-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: #f1f5f9;
+    color: #64748b;
+    cursor: pointer;
+}
+
+.actions-close-button:hover {
+    background: #e2e8f0;
+    color: #1e293b;
+}
+
+.actions-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 12px;
+}
+
+.task-action-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 11px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background .18s ease;
+}
+
+.task-action-item:hover {
+    background: #f4f6fa;
+}
+
+.action-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: #f1f5f9;
+    color: #64748b;
+    font-size: 15px;
+}
+
+.action-edit {
+    background: #eaf0ff;
+    color: #526bc0;
+}
+
+.action-chat {
+    background: #e5f7f1;
+    color: #15966a;
+}
+
+.action-duplicate {
+    background: #f1eafe;
+    color: #8456bd;
+}
+
+.action-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.action-text strong {
+    color: #334155;
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.action-text small {
+    color: #94a3b8;
+    font-size: 10px;
+}
+
+.action-arrow {
+    color: #c0c8d3;
+    font-size: 10px;
+}
+
+.actions-divider {
+    height: 1px;
+    margin: 5px 4px;
+    background: #edf0f4;
+}
+
+.task-action-item.action-delete .action-icon {
+    background: #fff0f0;
+    color: #dc5555;
+}
+
+.task-action-item.action-delete:hover {
+    background: #fff5f5;
+}
+
+.task-action-item.action-delete .action-text strong {
+    color: #d44949;
+}
+
+.actions-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 12px 20px;
+    border-top: 1px solid #edf0f4;
+    background: #fafbfd;
+}
+
+.actions-cancel-button {
+    padding: 8px 17px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.actions-cancel-button:hover {
+    background: #f1f5f9;
+}
+
+/* Анимация */
+.actions-modal-enter-active,
+.actions-modal-leave-active {
+    transition: opacity .2s ease;
+}
+
+.actions-modal-enter-from,
+.actions-modal-leave-to {
+    opacity: 0;
+}
+
+.actions-modal-enter-active .task-actions-modal,
+.actions-modal-leave-active .task-actions-modal {
+    transition: transform .2s ease;
+}
+
+.actions-modal-enter-from .task-actions-modal,
+.actions-modal-leave-to .task-actions-modal {
+    transform: translateY(10px) scale(.98);
+}
+
+@media (max-width: 480px) {
+    .task-actions-overlay {
+        align-items: flex-end;
+        padding: 0;
+    }
+
+    .task-actions-modal {
+        max-width: none;
+        border-radius: 18px 18px 0 0;
+    }
+}
+
 </style>
+

@@ -14,13 +14,19 @@ class Client extends Model
     protected $fillable = [
         'task_id', 'source', 'phone', 'contact_person', 'company_name',
         'address', 'links', 'interaction_stage', 'deal_comment',
-        'partner', 'cost', 'placement_type','custom_data'
+        'partner', 'cost', 'placement_type','custom_data',
+
+        'client_type', 'client_payment_amount', 'company_payment_amount',
+        'payment_status', 'contract_status', 'act_status',
     ];
 
     protected $casts = [
         'links' => 'array',
         'custom_data' => 'array',
         'cost' => 'decimal:2',
+
+        'client_payment_amount' => 'decimal:2',
+        'company_payment_amount' => 'decimal:2',
     ];
 
     protected $trackedFields = [
@@ -40,7 +46,13 @@ class Client extends Model
         'deal_comment' => 'Комментарий к сделке',
         'partner' => 'Партнёр',
         'cost' => 'Стоимость',
-        'placement_type' => 'Вид размещения'
+        'placement_type' => 'Вид размещения',
+        'client_type' => 'Тип клиента',
+        'client_payment_amount' => 'Оплата клиента',
+        'company_payment_amount' => 'Оплата нашей компании',
+        'payment_status' => 'Статус оплаты',
+        'contract_status' => 'Статус договора',
+        'act_status' => 'Статус акта выполненных работ',
     ];
 
     public function task(): BelongsTo

@@ -41,6 +41,12 @@
                 <i class="fa-solid fa-ruble-sign"></i>
             </span>
 
+            <span v-if="task.client.payment_status" class="indicator" :title="`Оплата: ${paymentStatusLabel(task.client.payment_status)}`">
+                <i class="fa-solid fa-wallet"></i>
+            </span>
+            <span v-if="task.client.contract_status === 'signed'" class="indicator" title="Договор подписан"><i class="fa-solid fa-file-signature"></i></span>
+            <span v-if="task.client.act_status === 'signed'" class="indicator" title="Акт подписан"><i class="fa-solid fa-file-circle-check"></i></span>
+
             <!-- Адрес -->
             <span
                 v-if="task.client.address"
@@ -99,7 +105,7 @@ export default {
     computed: {
         hasIndicators() {
             const c = this.task.client || {}
-            return c.source || c.cost || c.address || c.partner ||
+            return c.source || c.cost || c.address || c.partner || c.payment_status || c.contract_status || c.act_status ||
                 c.placement_type || (c.links && c.links.length > 0) ||
                 (this.task.tags && this.task.tags.length > 0)
         }
@@ -113,6 +119,10 @@ export default {
                 .join('')
                 .toUpperCase()
                 .slice(0, 2)
+        },
+
+        paymentStatusLabel(status) {
+            return ({ unpaid: 'Не оплачено', pending: 'Ожидается оплата', partial: 'Оплачено частично', paid: 'Оплачено полностью' })[status] || status
         },
 
         formatCost(cost) {
