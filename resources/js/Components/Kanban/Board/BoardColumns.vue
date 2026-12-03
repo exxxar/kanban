@@ -196,6 +196,8 @@ export default {
     border-bottom: 1px solid #e2e8f0;
     background: #ffffff;
     z-index: 10;
+    border-radius: 10px;
+    margin-bottom: 10px;
 }
 
 .column-selector {

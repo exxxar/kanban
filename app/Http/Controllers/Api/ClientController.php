@@ -9,6 +9,43 @@ use Illuminate\Http\Request;
 
 class ClientController extends Controller
 {
+
+    /**
+     * 🆕 Получить все задачи, связанные с клиентом
+     */
+    public function getTasks(int $clientId)
+    {
+        $client = \App\Models\Client::findOrFail($clientId);
+
+        // Ищем задачи, где client_id = clientId
+        $tasks = \App\Models\Task::where('client_id', $client->id)
+            ->with(['column', 'tags'])
+            ->withCount('comments')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        // Fallback: если связи через client_id нет, но клиент привязан к task_id,
+        // попробуем найти задачи на той же доске, где есть этот клиент
+        if ($tasks->isEmpty() && $client->task_id) {
+            $boardId = \App\Models\Task::find($client->task_id)?->board_id;
+            if ($boardId) {
+                $tasks = \App\Models\Task::where('board_id', $boardId)
+                    ->whereHas('client', function ($q) use ($client) {
+                        $q->where('id', $client->id);
+                    })
+                    ->with(['column', 'tags'])
+                    ->withCount('comments')
+                    ->orderBy('created_at', 'desc')
+                    ->get();
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'tasks' => $tasks,
+        ]);
+    }
+
     public function show(int $taskId)
     {
         $task = Task::findOrFail($taskId);

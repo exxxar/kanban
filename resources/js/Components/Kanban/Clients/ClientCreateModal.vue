@@ -49,6 +49,17 @@
                     </button>
                     <button
                         class="tab-btn"
+                        :class="{ active: activeTab === 'tasks' }"
+                        @click="activeTab = 'tasks'"
+                    >
+                        <i class="fa-solid fa-list-check me-2"></i>
+                        Задачи
+                        <span v-if="clientTasksCount > 0" class="tab-badge">
+                            {{ clientTasksCount }}
+                        </span>
+                    </button>
+                    <button
+                        class="tab-btn"
                         :class="{ active: activeTab === 'finance' }"
                         @click="activeTab = 'finance'"
                     >
@@ -76,6 +87,16 @@
 
                 <!-- BODY -->
                 <div class="modal-body-custom">
+
+                    <!-- TAB: ЗАДАЧИ -->
+                    <div v-if="isEdit && activeTab === 'tasks' && client?.id">
+                        <ClientTasksPanel
+                            :client-id="client.id"
+                            :board-uuid="boardUuid"
+                            @create-task="handleCreateTaskForClient"
+                            @open-task="handleOpenTask"
+                        />
+                    </div>
 
                     <!-- TAB: ФОРМА -->
                     <div v-show="!isEdit || activeTab === 'form'">
@@ -682,10 +703,12 @@ import ClientTimeline from '@/Components/Kanban/Clients/ClientTimeline.vue'
 import ClientRemindersPanel from '@/Components/Kanban/Reminders/ClientRemindersPanel.vue'
 import ClientFinancePanel from '@/Components/Kanban/Clients/ClientFinancePanel.vue'
 import CustomFieldsRenderer from '@/Components/Kanban/Support/CustomFieldsRenderer.vue'
+import ClientTasksPanel from '@/Components/Kanban/Clients/ClientTasksPanel.vue'
 import Sortable from 'sortablejs'
 
 export default {
     components: {
+        ClientTasksPanel,
         ClientTimeline,
         ClientRemindersPanel, ClientFinancePanel, CustomFieldsRenderer
     },
@@ -707,7 +730,7 @@ export default {
         return {
             isVisible: false,
             loading: false,
-
+            clientTasksCount: 0, // <-- ДОБАВИТЬ
             showDropdown: false,
             highlightedIndex: -1,
             activeTab: 'form',
@@ -781,6 +804,11 @@ export default {
     },
 
     watch: {
+        isVisible(newVal) {
+            if (newVal && this.isEdit) {
+                this.loadClientTasksCount()
+            }
+        },
         prefilledColumnId: {
             immediate: true,
             handler(newVal) {
@@ -820,6 +848,31 @@ export default {
     },
 
     methods: {
+        handleCreateTaskForClient(clientId) {
+            this.close() // Закрываем модалку клиента
+            // Здесь вызовите ваш метод открытия модалки задачи, передав clientId
+            // Например: this.$emit('open-new-task', { clientId: clientId, columnId: this.form.column_id })
+            console.log('Создать задачу для клиента:', clientId)
+        },
+
+        // Обработчик открытия существующей задачи
+        handleOpenTask(task) {
+            this.close() // Закрываем модалку клиента
+            // Здесь вызовите ваш метод открытия модалки задачи
+            // Например: this.$emit('edit-task', task)
+            console.log('Открыть задачу:', task)
+        },
+
+        // Опционально: загрузка количества задач для бейджика на вкладке
+        async loadClientTasksCount() {
+            if (!this.isEdit || !this.client?.id) return
+            try {
+                const { data } = await axios.get(`/api/clients/${this.client.id}/tasks`)
+                this.clientTasksCount = data.tasks?.length || 0
+            } catch (e) {
+                console.error(e)
+            }
+        },
         addLink() {
             if (!this.newLinkUrl.trim()) return
 

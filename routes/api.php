@@ -314,7 +314,7 @@ Route::prefix('clients')
     ->middleware(['web.session', 'board.access'])
     ->group(function () {
 
-
+        Route::get('/{clientId}/tasks', [App\Http\Controllers\Api\ClientController::class, 'getTasks']);
         // История активности клиента
         Route::get('/{client}/activities', [ClientController::class, 'activities']);
 
