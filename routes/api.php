@@ -61,6 +61,7 @@ Route::prefix('boards')
     ->middleware(['web.session', 'board.access'])
     ->group(function () {
 
+
         // Шаблоны
         Route::get('/choose-template', [HomeController::class, 'chooseTemplate']);
 
@@ -339,6 +340,11 @@ Route::prefix('ai')
             AIClientController::class,
             'analyze',
         ])->name('ai.clients.analyze');
+
+        Route::post('/clients/check-duplicates', [
+            AIClientController::class,
+            'checkDuplicates'
+        ])->middleware('throttle:30,1');
 
         // Анализ текста и формирование задачи
         Route::post('/tasks/analyze', [
