@@ -47,9 +47,10 @@
             @edit-client="openEditClientModal"
         />
 
-        <NotesPanel v-if="activeView === 'notes'" :board-uuid="initialBoard.uuid" />
-        <ClientRemindersPanel v-if="activeView === 'reminders'" :board-uuid="initialBoard.uuid" @updated="loadReminderAlerts" />
-        <ClientFinancialStatsPanel v-if="activeView === 'stats'" :board-uuid="initialBoard.uuid" />
+        <NotesPanel v-if="activeView === 'notes'" :board-uuid="initialBoard.uuid"/>
+        <ClientRemindersPanel v-if="activeView === 'reminders'" :board-uuid="initialBoard.uuid"
+                              @updated="loadReminderAlerts"/>
+        <ClientFinancialStatsPanel v-if="activeView === 'stats'" :board-uuid="initialBoard.uuid"/>
 
         <AIClientImportModal
             v-if="showAIClientImport"
@@ -188,7 +189,7 @@
 </template>
 
 <script>
-import { useKanbanStore } from '@/stores/kanban/useKanbanStore.js'
+import {useKanbanStore} from '@/stores/kanban/useKanbanStore.js'
 import TaskModal from './TaskModal.vue'
 import ColumnModal from './ColumnModal.vue'
 import ConfirmModal from "@/Components/Kanban/ConfirmModal.vue"
@@ -231,7 +232,7 @@ export default {
         KanbanTask,
         ColumnSortModal
     },
-    props: { initialBoard: Object },
+    props: {initialBoard: Object},
 
     data() {
         return {
@@ -292,9 +293,29 @@ export default {
         totalTasksCount() {
             return this.store.columns.reduce((sum, col) => sum + (col.tasks?.length || 0), 0)
         },
-        activeViewLabel() { return ({tasks:'Задачи',clients:'Клиенты',notes:'Заметки',reminders:'Напоминания',stats:'Статистика'})[this.activeView] || 'Разделы' },
-        viewMenuItems() { return [{id:'tasks',label:'Задачи',icon:'fa-solid fa-list-check'},{id:'clients',label:'Клиенты',icon:'fa-solid fa-building-user'},{id:'notes',label:'Заметки',icon:'fa-regular fa-note-sticky'},{id:'reminders',label:'Напоминания',icon:'fa-regular fa-bell'},{id:'stats',label:'Статистика',icon:'fa-solid fa-chart-pie'}] },
-        unviewedRemindersCount() { return this.reminderAlerts.filter(r => !r.viewed_at && !r.completed_at).length },
+        activeViewLabel() {
+            return ({
+                tasks: 'Задачи',
+                clients: 'Клиенты',
+                notes: 'Заметки',
+                reminders: 'Напоминания',
+                stats: 'Статистика'
+            })[this.activeView] || 'Разделы'
+        },
+        viewMenuItems() {
+            return [{id: 'tasks', label: 'Задачи', icon: 'fa-solid fa-list-check'}, {
+                id: 'clients',
+                label: 'Клиенты',
+                icon: 'fa-solid fa-building-user'
+            }, {id: 'notes', label: 'Заметки', icon: 'fa-regular fa-note-sticky'}, {
+                id: 'reminders',
+                label: 'Напоминания',
+                icon: 'fa-regular fa-bell'
+            }, {id: 'stats', label: 'Статистика', icon: 'fa-solid fa-chart-pie'}]
+        },
+        unviewedRemindersCount() {
+            return this.reminderAlerts.filter(r => !r.viewed_at && !r.completed_at).length
+        },
         // Каталог клиентов загружается отдельным API-запросом и не зависит
         // от пагинации задач Kanban.
         clientTasks() {
@@ -305,13 +326,13 @@ export default {
             return this.store.columns[0]?.id ?? null
         },
         clientSources() {
-            return [...new Set(this.clientTasks.map(t => t.client?.source).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'ru'))
+            return [...new Set(this.clientTasks.map(t => t.client?.source).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'))
         },
         filteredClientTasks() {
             const q = this.clientSearch.trim().toLocaleLowerCase('ru')
             return this.clientTasks.filter(task => {
                 const c = task.client || {}
-                const haystack = [task.title,c.company_name,c.contact_person,c.phone,c.email,c.address,c.source,c.deal_comment].filter(Boolean).join(' ').toLocaleLowerCase('ru')
+                const haystack = [task.title, c.company_name, c.contact_person, c.phone, c.email, c.address, c.source, c.deal_comment].filter(Boolean).join(' ').toLocaleLowerCase('ru')
                 return (!q || haystack.includes(q)) && (this.clientColumnFilter === 'all' || String(task.column_id) === this.clientColumnFilter) && (this.clientSourceFilter === 'all' || c.source === this.clientSourceFilter)
             })
         },
@@ -359,8 +380,8 @@ export default {
                 let page = 1
                 let lastPage = 1
                 do {
-                    const { data } = await axios.get(`/api/boards/${this.initialBoard.uuid}/clients`, {
-                        params: { page, per_page: 200 }
+                    const {data} = await axios.get(`/api/boards/${this.initialBoard.uuid}/clients`, {
+                        params: {page, per_page: 200}
                     })
                     const rows = data.clients || data.data || []
                     all.push(...rows)
@@ -398,13 +419,44 @@ export default {
             if (index >= 0) this.clientDirectoryTasks.splice(index, 1, normalized)
             else this.clientDirectoryTasks.unshift(normalized)
         },
-        normalizeTaskResponse(payload) { return payload?.task || payload?.data?.task || payload?.data || payload },
-        async loadReminderAlerts() { try { const {data} = await axios.get(`/api/boards/${this.initialBoard.uuid}/reminders`); this.reminderAlerts = data.reminders || [] } catch(e) { console.warn('Не удалось загрузить напоминания', e) } },
+        normalizeTaskResponse(payload) {
+            return payload?.task || payload?.data?.task || payload?.data || payload
+        },
+        async loadReminderAlerts() {
+            try {
+                const {data} = await axios.get(`/api/boards/${this.initialBoard.uuid}/reminders`);
+                this.reminderAlerts = data.reminders || []
+            } catch (e) {
+                console.warn('Не удалось загрузить напоминания', e)
+            }
+        },
         // === AI ИМПОРТ КЛИЕНТОВ ===
-        openAIClientImport() { this.showAIClientImport = true },
-        openAITaskImport() { this.showAITaskImport = true },
-        columnTitle(id) { return this.store.columns.find(c => String(c.id) === String(id))?.title || 'Без колонки' },
-        onTaskCreated(payload) { const task = this.normalizeTaskResponse(payload); if (!task?.id) { this.store.fetchBoard?.(this.initialBoard.uuid); return } const col = this.store.columns.find(c => String(c.id) === String(task.column_id)); if (col) { if (!col.tasks) col.tasks = []; const i = col.tasks.findIndex(t => String(t.id) === String(task.id)); if (i >= 0) col.tasks.splice(i, 1, task); else { col.tasks.unshift(task); col.tasks_count = (col.tasks_count || 0) + 1 } } this.showToast('Задача создана') },
+        openAIClientImport() {
+            this.showAIClientImport = true
+        },
+        openAITaskImport() {
+            this.showAITaskImport = true
+        },
+        columnTitle(id) {
+            return this.store.columns.find(c => String(c.id) === String(id))?.title || 'Без колонки'
+        },
+        onTaskCreated(payload) {
+            const task = this.normalizeTaskResponse(payload);
+            if (!task?.id) {
+                this.store.fetchBoard?.(this.initialBoard.uuid);
+                return
+            }
+            const col = this.store.columns.find(c => String(c.id) === String(task.column_id));
+            if (col) {
+                if (!col.tasks) col.tasks = [];
+                const i = col.tasks.findIndex(t => String(t.id) === String(task.id));
+                if (i >= 0) col.tasks.splice(i, 1, task); else {
+                    col.tasks.unshift(task);
+                    col.tasks_count = (col.tasks_count || 0) + 1
+                }
+            }
+            this.showToast('Задача создана')
+        },
 
         // === КЛИЕНТЫ ===
         openClientModalForced(columnId, task) {
@@ -468,7 +520,10 @@ export default {
                 if (!column.tasks) column.tasks = []
                 const existing = column.tasks.findIndex(t => String(t.id) === String(newTask.id))
                 if (existing >= 0) column.tasks.splice(existing, 1, newTask)
-                else { column.tasks.unshift(newTask); column.tasks_count = (column.tasks_count || 0) + 1 }
+                else {
+                    column.tasks.unshift(newTask);
+                    column.tasks_count = (column.tasks_count || 0) + 1
+                }
             } else {
                 // Если сервер вернул колонку, которой ещё нет в локальном состоянии, обновляем доску.
                 this.store.loadBoard?.(this.initialBoard.uuid)
@@ -596,8 +651,12 @@ export default {
         },
 
         // === НАСТРОЙКИ ===
-        openConfigModal() { this.showConfigModal = true },
-        closeConfigModal() { this.showConfigModal = false },
+        openConfigModal() {
+            this.showConfigModal = true
+        },
+        closeConfigModal() {
+            this.showConfigModal = false
+        },
         async saveSettings(settings) {
             try {
                 await this.store.saveConfig(this.initialBoard.uuid, settings)
@@ -618,8 +677,12 @@ export default {
         },
 
         // === КОЛОНКИ ===
-        openColumnModal() { this.showColumnModal = true },
-        closeColumnModal() { this.showColumnModal = false },
+        openColumnModal() {
+            this.showColumnModal = true
+        },
+        closeColumnModal() {
+            this.showColumnModal = false
+        },
         addColumn(title) {
             this.store.createColumn(this.store.board.uuid, title)
             this.closeColumnModal()
@@ -634,19 +697,27 @@ export default {
                 openAITaskImport: this.openAITaskImport,
                 openExportModal: this.openExportModal,
                 openColumnModal: this.openColumnModal,
-                showDeleteModal: () => { this.showDeleteModal = true },
+                showDeleteModal: () => {
+                    this.showDeleteModal = true
+                },
                 openEditBoardModal: this.openEditBoardModal
             }
             actions[action]?.()
         },
 
         // === ПРОЧЕЕ ===
-        openTokenModal() { this.showTokenModal = true },
-        openExportModal() { this.showExportModal = true },
+        openTokenModal() {
+            this.showTokenModal = true
+        },
+        openExportModal() {
+            this.showExportModal = true
+        },
         exportData() {
             window.open(`/api/boards/${this.initialBoard.id}/export`, '_blank')
         },
-        clearBoard() { this.store.clearBoard() },
+        clearBoard() {
+            this.store.clearBoard()
+        },
         copyLink() {
             navigator.clipboard.writeText(window.location.href)
             this.showToast('Ссылка скопирована!')
@@ -1242,8 +1313,12 @@ export default {
 }
 
 @keyframes fadeIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
 }
 
 @keyframes slideUp {
@@ -1285,7 +1360,7 @@ export default {
 /* === АДАПТИВ === */
 @media (max-width: 767px) {
     .board-container header {
-        margin-bottom:5px;
+        margin-bottom: 5px;
     }
 
     .board-container .board-header {
@@ -1867,56 +1942,613 @@ export default {
 }
 
 /* Переключение задач и клиентов */
-.board-container .board-view-switch-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 16px;padding:0 2px}
-.board-container .board-view-switch{display:inline-flex;gap:4px;padding:4px;background:#eef1f7;border:1px solid #e3e7ef;border-radius:12px}
-.board-container .board-view-switch button{display:flex;align-items:center;gap:8px;border:0;background:transparent;color:#68738a;padding:9px 15px;border-radius:9px;font-size:13px;font-weight:650;cursor:pointer;transition:.18s}
-.board-container .board-view-switch button span{font-size:11px;background:#dfe4ed;padding:2px 7px;border-radius:20px}
-.board-container .board-view-switch button.active{background:#fff;color:#3444a0;box-shadow:0 2px 7px #26365c18}
-.board-container .reminder-alert-strip{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:12px 15px;border:1px solid #f0d47a;border-radius:11px;background:#fff9e8;color:#805d00;cursor:pointer}.board-container .reminder-alert-strip span{font-size:12px;color:#8a7950;flex:1}.board-container .reminder-alert-strip>i:last-child{margin-left:auto}.board-container .client-ai-quick{width:38px;height:38px;border:1px solid #e1e5ef;border-radius:10px;background:#fff;color:#6b63d9;cursor:pointer}
-.board-container .clients-directory{padding-bottom:24px}
-.board-container .clients-directory-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
-.board-container .clients-directory-heading{display:flex;align-items:baseline;gap:10px;min-width:0}
-.board-container .clients-directory-heading strong{font-size:15px;font-weight:750;color:#27334a}
-.board-container .clients-directory-heading span{font-size:11px;color:#8a94a7}
-.board-container .client-manual-create{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 15px;border:0;border-radius:10px;background:linear-gradient(135deg,#626bd0,#7b80e8);color:#fff;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px #626bd02b;transition:transform .15s,box-shadow .15s,opacity .15s}
-.board-container .client-manual-create:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 7px 16px #626bd03b}
-.board-container .client-manual-create:disabled{opacity:.5;cursor:not-allowed}
-.board-container .clients-filters{display:grid;grid-template-columns:minmax(220px,1fr) 210px 210px;gap:10px;margin-bottom:14px}
-.board-container .client-search{position:relative}.board-container .client-search i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#929bad;font-size:13px}.board-container .client-search input,.board-container .clients-filters select{height:40px;width:100%;box-sizing:border-box;border:1px solid #e1e6ef;border-radius:10px;background:#fff;padding:0 12px;color:#465166;outline:none}.board-container .client-search input{padding-left:35px}.board-container .clients-filters input:focus,.board-container .clients-filters select:focus{border-color:#7b80e8;box-shadow:0 0 0 3px #7b80e818}
-.board-container .clients-directory-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-.board-container .directory-client-card{min-width:0;padding:15px;border:1px solid #e6eaf1;border-radius:14px;background:#fff;cursor:pointer;transition:transform .16s,box-shadow .16s,border-color .16s}.board-container .directory-client-card:hover{transform:translateY(-2px);border-color:#cdd2f3;box-shadow:0 8px 24px #26365c12}.board-container .directory-client-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.board-container .directory-client-top .client-card-compact{flex:1;min-width:0}.board-container .directory-column{flex-shrink:0;padding:4px 7px;border-radius:6px;background:#f0f2f8;color:#66718a;font-size:10px}.board-container .directory-comment{margin-top:12px;padding-top:10px;border-top:1px solid #edf0f5;color:#68738a;font-size:12px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.board-container .directory-card-footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;color:#8a94a7;font-size:10px}.board-container .directory-card-footer .open-client{margin-left:auto;color:#626bd0;font-weight:700}.board-container .clients-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:54px 15px;color:#8a94a7;text-align:center}.board-container .clients-empty>i{font-size:30px;color:#b6bdd0}.board-container .clients-empty strong{color:#4d5870;font-size:14px}.board-container .clients-empty span{font-size:12px}
-.board-container .mobile-view-menu-trigger{display:none}
-.board-container .mobile-view-menu-overlay{position:fixed;inset:0;z-index:2500;background:rgba(15,23,42,.48);display:flex;align-items:flex-end;justify-content:center;padding:12px}
-.board-container .mobile-view-menu-modal{width:min(100%,520px);background:#fff;border-radius:20px;padding:16px;box-shadow:0 18px 60px #10182840}
-.board-container .mobile-view-menu-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 12px;border-bottom:1px solid #edf0f5;margin-bottom:8px;color:#253047}
-.board-container .mobile-view-menu-head button{border:0;background:#f1f3f8;border-radius:9px;width:34px;height:34px;color:#58647a}
-.board-container .mobile-view-menu-item{width:100%;display:flex;align-items:center;gap:13px;padding:14px 10px;border:0;border-radius:11px;background:#fff;color:#4b5870;text-align:left;font-weight:650}
-.board-container .mobile-view-menu-item>i:first-child{width:22px;text-align:center;color:#6670d5;font-size:17px}
-.board-container .mobile-view-menu-item.active{background:#f0f2ff;color:#3946a5}
-.board-container .mobile-view-menu-item .menu-chevron{margin-left:auto;color:#a1a9b8;font-size:11px}
-.board-container .mobile-view-menu-count{margin-left:auto;border-radius:20px;background:#fee2e2;color:#b42318;padding:2px 8px;font-size:11px}
-@media(max-width:700px){.board-container .board-view-switch{display:none}.board-container .mobile-view-menu-trigger{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 13px;border:1px solid #e1e6ef;border-radius:11px;background:#fff;color:#3f4b65;font-weight:700}.board-container .mobile-view-menu-trigger i:last-child{font-size:10px;color:#8b95a7;margin-left:4px}.board-container .board-view-switch-wrap{justify-content:flex-start}.board-container .clients-directory-toolbar{align-items:flex-start}.board-container .clients-directory-heading{flex-direction:column;gap:2px}.board-container .client-manual-create{min-height:38px;padding:0 11px;font-size:11px}.board-container .clients-filters{grid-template-columns:1fr 1fr}.board-container .client-search{grid-column:1/-1}.board-container .board-view-switch button{padding:8px 11px}.board-container .clients-directory-grid{grid-template-columns:1fr}}
+.board-container .board-view-switch-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 12px 0 16px;
+    padding: 0 2px
+}
 
+.board-container .board-view-switch {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    background: #eef1f7;
+    border: 1px solid #e3e7ef;
+    border-radius: 12px
+}
+
+.board-container .board-view-switch button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    background: transparent;
+    color: #68738a;
+    padding: 9px 15px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: .18s
+}
+
+.board-container .board-view-switch button span {
+    font-size: 11px;
+    background: #dfe4ed;
+    padding: 2px 7px;
+    border-radius: 20px
+}
+
+.board-container .board-view-switch button.active {
+    background: #fff;
+    color: #3444a0;
+    box-shadow: 0 2px 7px #26365c18
+}
+
+.board-container .reminder-alert-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 14px;
+    padding: 12px 15px;
+    border: 1px solid #f0d47a;
+    border-radius: 11px;
+    background: #fff9e8;
+    color: #805d00;
+    cursor: pointer
+}
+
+.board-container .reminder-alert-strip span {
+    font-size: 12px;
+    color: #8a7950;
+    flex: 1
+}
+
+.board-container .reminder-alert-strip > i:last-child {
+    margin-left: auto
+}
+
+.board-container .client-ai-quick {
+    width: 38px;
+    height: 38px;
+    border: 1px solid #e1e5ef;
+    border-radius: 10px;
+    background: #fff;
+    color: #6b63d9;
+    cursor: pointer;
+    display:flex;
+    justify-content: center;
+}
+
+.board-container .clients-directory {
+    padding-bottom: 24px
+}
+
+.board-container .clients-directory-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 14px
+}
+
+.board-container .clients-directory-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0
+}
+
+.board-container .clients-directory-heading strong {
+    font-size: 15px;
+    font-weight: 750;
+    color: #27334a
+}
+
+.board-container .clients-directory-heading span {
+    font-size: 11px;
+    color: #8a94a7
+}
+
+.board-container .client-manual-create {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 15px;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #626bd0, #7b80e8);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px #626bd02b;
+    transition: transform .15s, box-shadow .15s, opacity .15s
+}
+
+.board-container .client-manual-create:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 7px 16px #626bd03b
+}
+
+.board-container .client-manual-create:disabled {
+    opacity: .5;
+    cursor: not-allowed
+}
+
+.board-container .clients-filters {
+    display: grid;
+    grid-template-columns:minmax(220px, 1fr) 210px 210px;
+    gap: 10px;
+    margin-bottom: 14px
+}
+
+.board-container .client-search {
+    position: relative
+}
+
+.board-container .client-search i {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #929bad;
+    font-size: 13px
+}
+
+.board-container .client-search input, .board-container .clients-filters select {
+    height: 40px;
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #e1e6ef;
+    border-radius: 10px;
+    background: #fff;
+    padding: 0 12px;
+    color: #465166;
+    outline: none
+}
+
+.board-container .client-search input {
+    padding-left: 35px
+}
+
+.board-container .clients-filters input:focus, .board-container .clients-filters select:focus {
+    border-color: #7b80e8;
+    box-shadow: 0 0 0 3px #7b80e818
+}
+
+.board-container .clients-directory-grid {
+    display: grid;
+    grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px
+}
+
+.board-container .directory-client-card {
+    min-width: 0;
+    padding: 15px;
+    border: 1px solid #e6eaf1;
+    border-radius: 14px;
+    background: #fff;
+    cursor: pointer;
+    transition: transform .16s, box-shadow .16s, border-color .16s
+}
+
+.board-container .directory-client-card:hover {
+    transform: translateY(-2px);
+    border-color: #cdd2f3;
+    box-shadow: 0 8px 24px #26365c12
+}
+
+.board-container .directory-client-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px
+}
+
+.board-container .directory-client-top .client-card-compact {
+    flex: 1;
+    min-width: 0
+}
+
+.board-container .directory-column {
+    flex-shrink: 0;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: #f0f2f8;
+    color: #66718a;
+    font-size: 10px
+}
+
+.board-container .directory-comment {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #edf0f5;
+    color: #68738a;
+    font-size: 12px;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden
+}
+
+.board-container .directory-card-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+    color: #8a94a7;
+    font-size: 10px
+}
+
+.board-container .directory-card-footer .open-client {
+    margin-left: auto;
+    color: #626bd0;
+    font-weight: 700
+}
+
+.board-container .clients-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 54px 15px;
+    color: #8a94a7;
+    text-align: center
+}
+
+.board-container .clients-empty > i {
+    font-size: 30px;
+    color: #b6bdd0
+}
+
+.board-container .clients-empty strong {
+    color: #4d5870;
+    font-size: 14px
+}
+
+.board-container .clients-empty span {
+    font-size: 12px
+}
+
+.board-container .mobile-view-menu-trigger {
+    display: none
+}
+
+.board-container .mobile-view-menu-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2500;
+    background: rgba(15, 23, 42, .48);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 12px
+}
+
+.board-container .mobile-view-menu-modal {
+    width: min(100%, 520px);
+    background: #fff;
+    border-radius: 20px;
+    padding: 16px;
+    box-shadow: 0 18px 60px #10182840
+}
+
+.board-container .mobile-view-menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 2px 12px;
+    border-bottom: 1px solid #edf0f5;
+    margin-bottom: 8px;
+    color: #253047
+}
+
+.board-container .mobile-view-menu-head button {
+    border: 0;
+    background: #f1f3f8;
+    border-radius: 9px;
+    width: 34px;
+    height: 34px;
+    color: #58647a
+}
+
+.board-container .mobile-view-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 14px 10px;
+    border: 0;
+    border-radius: 11px;
+    background: #fff;
+    color: #4b5870;
+    text-align: left;
+    font-weight: 650
+}
+
+.board-container .mobile-view-menu-item > i:first-child {
+    width: 22px;
+    text-align: center;
+    color: #6670d5;
+    font-size: 17px
+}
+
+.board-container .mobile-view-menu-item.active {
+    background: #f0f2ff;
+    color: #3946a5
+}
+
+.board-container .mobile-view-menu-item .menu-chevron {
+    margin-left: auto;
+    color: #a1a9b8;
+    font-size: 11px
+}
+
+.board-container .mobile-view-menu-count {
+    margin-left: auto;
+    border-radius: 20px;
+    background: #fee2e2;
+    color: #b42318;
+    padding: 2px 8px;
+    font-size: 11px
+}
+
+@media (max-width: 700px) {
+    .board-container .board-view-switch {
+        display: none
+    }
+
+    .board-container .mobile-view-menu-trigger {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 40px;
+        padding: 0 13px;
+        border: 1px solid #e1e6ef;
+        border-radius: 11px;
+        background: #fff;
+        color: #3f4b65;
+        font-weight: 700
+    }
+
+    .board-container .mobile-view-menu-trigger i:last-child {
+        font-size: 10px;
+        color: #8b95a7;
+        margin-left: 4px
+    }
+
+    .board-container .board-view-switch-wrap {
+        justify-content: flex-start
+    }
+
+    .board-container .clients-directory-toolbar {
+        align-items: flex-start
+    }
+
+    .board-container .clients-directory-heading {
+        flex-direction: column;
+        gap: 2px
+    }
+
+    .board-container .client-manual-create {
+        min-height: 38px;
+        padding: 0 11px;
+        font-size: 11px
+    }
+
+    .board-container .clients-filters {
+        grid-template-columns:1fr 1fr
+    }
+
+    .board-container .client-search {
+        grid-column: 1/-1
+    }
+
+    .board-container .board-view-switch button {
+        padding: 8px 11px
+    }
+
+    .board-container .clients-directory-grid {
+        grid-template-columns:1fr
+    }
+}
 
 
 /* Компактная панель фильтров клиентской базы */
-.board-container .clients-filterbar{display:flex;align-items:center;gap:8px;margin:0 0 9px;padding:8px;background:var(--bs-body-bg,#fff);border:1px solid #e8ebf2;border-radius:13px;box-shadow:0 3px 12px #25365b08}
-.board-container .clients-filterbar .client-search{display:flex;align-items:center;position:relative;flex:1;min-width:190px;height:34px;background:#f7f8fb;border:1px solid transparent;border-radius:9px}
-.board-container .clients-filterbar .client-search:focus-within{background:#fff;border-color:#aaa8f0;box-shadow:0 0 0 3px #8585ed18}
-.board-container .clients-filterbar .client-search i{left:11px;font-size:11px}
-.board-container .clients-filterbar .client-search input{height:32px;border:0;background:transparent;padding:0 50px 0 32px;font-size:11px;box-shadow:none}
-.board-container .clients-filterbar .client-search kbd{position:absolute;right:9px;font-size:9px;color:#a0a8b7;background:#fff;border:1px solid #e5e8ef;border-radius:5px;padding:1px 5px}
-.board-container .clients-filterbar .client-search .filter-clear-search{position:absolute;right:7px;z-index:2;border:0;background:transparent;color:#8993a5;padding:4px;cursor:pointer}
-.board-container .clients-filterbar .client-search:has(.filter-clear-search) kbd{display:none}
-.board-container .client-filter-select{height:34px;min-width:135px;max-width:210px;display:flex;align-items:center;gap:7px;position:relative;padding:0 10px;border:1px solid #e7eaf1;border-radius:9px;background:#fff;color:#8b95a7}
-.board-container .client-filter-select>i:first-child{font-size:11px}
-.board-container .client-filter-select select{appearance:none;min-width:0;width:100%;height:100%;padding:0 13px 0 0;border:0;outline:0;background:transparent;color:#4d5870;font-size:11px;font-weight:650;cursor:pointer}
-.board-container .client-filter-select .select-chevron{position:absolute;right:9px;font-size:9px;pointer-events:none}
-.board-container .client-reset-filters{height:32px;padding:0 8px;border:0;border-radius:8px;background:#f2f0ff;color:#7066c7;font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer}
-.board-container .client-active-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:-1px 0 12px 3px}
-.board-container .active-filter-caption{font-size:10px;color:#98a1b1}
-.board-container .active-filter-chip{display:inline-flex;align-items:center;gap:6px;max-width:230px;padding:4px 8px;border:1px solid #e4e1ff;border-radius:20px;background:#f7f6ff;color:#655bb8;font-size:10px;cursor:pointer}
-.board-container .active-filter-chip i{font-size:9px}
-.board-container .empty-reset-btn{margin-top:5px;padding:7px 12px;border:0;border-radius:8px;background:#f1efff;color:#665bc0;font-size:11px;font-weight:700;cursor:pointer}
-@media(max-width:700px){.board-container .clients-filterbar{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:7px}.board-container .clients-filterbar .client-search{grid-column:1/-1;min-width:0}.board-container .client-filter-select{min-width:0;max-width:none}.board-container .client-reset-filters{justify-self:start}}
+.board-container .clients-filterbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 9px;
+    padding: 8px;
+    background: var(--bs-body-bg, #fff);
+    border: 1px solid #e8ebf2;
+    border-radius: 13px;
+    box-shadow: 0 3px 12px #25365b08
+}
+
+.board-container .clients-filterbar .client-search {
+    display: flex;
+    align-items: center;
+    position: relative;
+    flex: 1;
+    min-width: 190px;
+    height: 34px;
+    background: #f7f8fb;
+    border: 1px solid transparent;
+    border-radius: 9px
+}
+
+.board-container .clients-filterbar .client-search:focus-within {
+    background: #fff;
+    border-color: #aaa8f0;
+    box-shadow: 0 0 0 3px #8585ed18
+}
+
+.board-container .clients-filterbar .client-search i {
+    left: 11px;
+    font-size: 11px
+}
+
+.board-container .clients-filterbar .client-search input {
+    height: 32px;
+    border: 0;
+    background: transparent;
+    padding: 0 50px 0 32px;
+    font-size: 11px;
+    box-shadow: none
+}
+
+.board-container .clients-filterbar .client-search kbd {
+    position: absolute;
+    right: 9px;
+    font-size: 9px;
+    color: #a0a8b7;
+    background: #fff;
+    border: 1px solid #e5e8ef;
+    border-radius: 5px;
+    padding: 1px 5px
+}
+
+.board-container .clients-filterbar .client-search .filter-clear-search {
+    position: absolute;
+    right: 7px;
+    z-index: 2;
+    border: 0;
+    background: transparent;
+    color: #8993a5;
+    padding: 4px;
+    cursor: pointer
+}
+
+.board-container .clients-filterbar .client-search:has(.filter-clear-search) kbd {
+    display: none
+}
+
+.board-container .client-filter-select {
+    height: 34px;
+    min-width: 135px;
+    max-width: 210px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    position: relative;
+    padding: 0 10px;
+    border: 1px solid #e7eaf1;
+    border-radius: 9px;
+    background: #fff;
+    color: #8b95a7
+}
+
+.board-container .client-filter-select > i:first-child {
+    font-size: 11px
+}
+
+.board-container .client-filter-select select {
+    appearance: none;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0 13px 0 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #4d5870;
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer
+}
+
+.board-container .client-filter-select .select-chevron {
+    position: absolute;
+    right: 9px;
+    font-size: 9px;
+    pointer-events: none
+}
+
+.board-container .client-reset-filters {
+    height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: #f2f0ff;
+    color: #7066c7;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer
+}
+
+.board-container .client-active-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: -1px 0 12px 3px
+}
+
+.board-container .active-filter-caption {
+    font-size: 10px;
+    color: #98a1b1
+}
+
+.board-container .active-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 230px;
+    padding: 4px 8px;
+    border: 1px solid #e4e1ff;
+    border-radius: 20px;
+    background: #f7f6ff;
+    color: #655bb8;
+    font-size: 10px;
+    cursor: pointer
+}
+
+.board-container .active-filter-chip i {
+    font-size: 9px
+}
+
+.board-container .empty-reset-btn {
+    margin-top: 5px;
+    padding: 7px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: #f1efff;
+    color: #665bc0;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer
+}
+
+@media (max-width: 700px) {
+    .board-container .clients-filterbar {
+        display: grid;
+        grid-template-columns:1fr 1fr;
+        gap: 7px;
+        padding: 7px
+    }
+
+    .board-container .clients-filterbar .client-search {
+        grid-column: 1/-1;
+        min-width: 0
+    }
+
+    .board-container .client-filter-select {
+        min-width: 0;
+        max-width: none
+    }
+
+    .board-container .client-reset-filters {
+        justify-self: start
+    }
+}
 </style>
