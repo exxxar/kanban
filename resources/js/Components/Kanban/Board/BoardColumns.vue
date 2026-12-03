@@ -32,42 +32,45 @@
         </div>
     </div>
 
-    <!-- === ДЕСКТОПНАЯ ДОСКА (ЦЕНТРИРОВАННАЯ) === -->
-    <div v-if="activeView === 'tasks'" class="board-scroll-wrapper d-none d-md-block">
+    <!-- === ДЕСКТОПНАЯ ДОСКА С ВЕРХНИМИ ВКЛАДКАМИ === -->
+    <div v-if="activeView === 'tasks'" class="board-wrapper d-none d-md-block">
 
-        <!-- ВЕРХНИЙ СКРОЛЛБАР (Синхронизированный) -->
-        <div
-            class="top-scrollbar"
-            ref="topScrollbar"
-            @scroll="syncScroll('top')"
-        >
-            <!-- Этот элемент задает ширину зоны прокрутки, равную ширине доски -->
-            <div class="top-scrollbar-spacer" :style="{ width: boardWidth }"></div>
+        <!-- Верхняя панель вкладок (скроллится независимо) -->
+        <div class="board-tabs-wrapper" ref="tabsWrapper">
+            <div class="board-tabs">
+                <button
+                    v-for="col in columns"
+                    :key="col.id"
+                    class="board-tab"
+                    :class="{ 'active': activeColumn === col.id }"
+                    @click="scrollToColumn(col.id)"
+                >
+                    <span class="tab-title">{{ col.title }}</span>
+                    <span class="tab-count">{{ col.tasks?.length || 0 }}</span>
+                </button>
+            </div>
         </div>
 
-        <!-- ОСНОВНАЯ ДОСКА (Нижний скролл скрыт через CSS) -->
-        <div
-            class="board-centered"
-            ref="mainBoard"
-            @scroll="syncScroll('main')"
-        >
-            <TransitionGroup
-                name="board-columns"
-                tag="div"
-                class="kanban-board"
-                ref="kanbanBoard"
-            >
-                <KanbanColumn
+        <!-- Основная доска (нижний скроллбар скрыт) -->
+        <div class="board-centered" ref="mainBoard">
+            <TransitionGroup name="board-columns" tag="div" class="kanban-board">
+                <!-- Обертка нужна для корректной работы flex и поиска элемента для скролла -->
+                <div
                     v-for="column in columns"
                     :key="column.id"
-                    :column="column"
-                    @open-sort="$emit('open-sort')"
-                    @open-notification="forwardNotification"
-                    @add-task="forwardAddTask"
-                    @add-client="forwardAddClient"
-                    @edit-task="forwardEditTask"
-                    @edit-client="forwardEditClient"
-                />
+                    :data-column-id="column.id"
+                    class="kanban-column-wrapper"
+                >
+                    <KanbanColumn
+                        :column="column"
+                        @open-sort="$emit('open-sort')"
+                        @open-notification="forwardNotification"
+                        @add-task="forwardAddTask"
+                        @add-client="forwardAddClient"
+                        @edit-task="forwardEditTask"
+                        @edit-client="forwardEditClient"
+                    />
+                </div>
             </TransitionGroup>
         </div>
     </div>
@@ -86,136 +89,119 @@ export default {
         activeColumnData: { type: Object, default: null }
     },
     emits: ['update:activeColumn', 'open-notification', 'open-sort', 'add-task', 'add-client', 'edit-task', 'edit-client'],
-    data() {
-        return {
-            boardWidth: '100%',
-            isSyncing: false // Флаг для предотвращения бесконечного цикла событий скролла
-        }
-    },
-    mounted() {
-        this.updateBoardWidth();
-        window.addEventListener('resize', this.updateBoardWidth);
-    },
-    beforeUnmount() {
-        window.removeEventListener('resize', this.updateBoardWidth);
-    },
-    watch: {
-        // Пересчитываем ширину при изменении колонок (добавление/удаление)
-        columns: {
-            handler() {
-                this.$nextTick(() => this.updateBoardWidth());
-            },
-            deep: true
-        }
-    },
-    updated() {
-        // На случай анимаций TransitionGroup, которые меняют ширину
-        this.$nextTick(() => this.updateBoardWidth());
-    },
     methods: {
         openColumn(column) {
             this.$emit('update:activeColumn', column.id);
         },
-        forwardNotification(...args) {
-            this.$emit('open-notification', ...args);
-        },
-        forwardAddTask(...args) {
-            this.$emit('add-task', ...args);
-        },
-        forwardAddClient(...args) {
-            this.$emit('add-client', ...args);
-        },
-        forwardEditTask(...args) {
-            this.$emit('edit-task', ...args);
-        },
-        forwardEditClient(...args) {
-            this.$emit('edit-client', ...args);
-        },
 
-        // Вычисляет реальную ширину контента доски
-        updateBoardWidth() {
-            this.$nextTick(() => {
-                const board = this.$refs.kanbanBoard;
-                if (board) {
-                    this.boardWidth = board.scrollWidth + 'px';
-                }
-            });
-        },
+        // Плавный скролл доски к выбранной колонке
+        scrollToColumn(columnId) {
+            // 1. Обновляем активную вкладку
+            this.$emit('update:activeColumn', columnId);
 
-        // Синхронизирует прокрутку между верхним и нижним блоком
-        syncScroll(source) {
-            if (this.isSyncing) return;
-            this.isSyncing = true;
+            // 2. Находим обертку нужной колонки в DOM
+            const targetElement = this.$refs.mainBoard?.querySelector(`[data-column-id="${columnId}"]`);
 
-            const top = this.$refs.topScrollbar;
-            const main = this.$refs.mainBoard;
-
-            if (!top || !main) {
-                this.isSyncing = false;
-                return;
+            if (targetElement) {
+                // 3. Плавно скроллим основную доску так, чтобы колонка оказалась по центру (или в начале)
+                targetElement.scrollIntoView({
+                    behavior: 'smooth',
+                    inline: 'center', // 'start' если хотите прижимать к левому краю
+                    block: 'nearest'
+                });
             }
+        },
 
-            if (source === 'top') {
-                main.scrollLeft = top.scrollLeft;
-            } else {
-                top.scrollLeft = main.scrollLeft;
-            }
-
-            // Сбрасываем флаг в следующем кадре анимации для плавности
-            requestAnimationFrame(() => {
-                this.isSyncing = false;
-            });
-        }
+        forwardNotification(...args) { this.$emit('open-notification', ...args) },
+        forwardAddTask(...args) { this.$emit('add-task', ...args) },
+        forwardAddClient(...args) { this.$emit('add-client', ...args) },
+        forwardEditTask(...args) { this.$emit('edit-task', ...args) },
+        forwardEditClient(...args) { this.$emit('edit-client', ...args) }
     }
 }
 </script>
 
 <style scoped>
-/* === СТИЛИ ДЛЯ ВЕРХНЕГО СКРОЛЛБАРА === */
-.top-scrollbar {
+/* === ВЕРХНЯЯ ПАНЕЛЬ ВКЛАДОК === */
+.board-tabs-wrapper {
     overflow-x: auto;
     overflow-y: hidden;
-    height: 14px;
+    padding: 0 16px 12px;
     margin-bottom: 8px;
-    border-radius: 7px;
 
-    /* Стилизация для Firefox */
-    scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 #f1f5f9;
+    /* Скрываем скроллбар самой панели вкладок для чистоты */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.board-tabs-wrapper::-webkit-scrollbar {
+    display: none;
 }
 
-/* Стилизация для Chrome, Safari, Edge */
-.top-scrollbar::-webkit-scrollbar {
-    height: 8px;
+.board-tabs {
+    display: inline-flex;
+    gap: 10px;
+    min-width: 100%;
 }
-.top-scrollbar::-webkit-scrollbar-track {
+
+.board-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
     background: #f1f5f9;
-    border-radius: 4px;
-}
-.top-scrollbar::-webkit-scrollbar-thumb {
-    background-color: #cbd5e1;
-    border-radius: 4px;
-    border: 2px solid #f1f5f9; /* Создает эффект отступа вокруг ползунка */
-}
-.top-scrollbar::-webkit-scrollbar-thumb:hover {
-    background-color: #94a3b8;
-}
-
-.top-scrollbar-spacer {
-    height: 1px; /* Невидимый элемент, который задает ширину скролла */
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #64748b;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.2s ease;
 }
 
-/* === СТИЛИ ДЛЯ ОСНОВНОЙ ДОСКИ === */
+.board-tab:hover {
+    background: #e2e8f0;
+    color: #334155;
+    transform: translateY(-1px);
+}
+
+.board-tab.active {
+    background: #3b82f6;
+    color: #ffffff;
+    border-color: #3b82f6;
+    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.25);
+}
+
+.tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    background: rgba(0, 0, 0, 0.08);
+    border-radius: 11px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.board-tab.active .tab-count {
+    background: rgba(255, 255, 255, 0.25);
+}
+
+/* === ОСНОВНАЯ ДОСКА === */
 .board-centered {
     overflow-x: auto;
-    overflow-y: hidden; /* Или auto, если нужен вертикальный скролл внутри колонок */
+    overflow-y: hidden;
+    padding: 0 16px 16px;
 
-    /* === СКРЫВАЕМ НИЖНИЙ СКРОЛЛБАР === */
-    scrollbar-width: none; /* Firefox */
-    -ms-overflow-style: none; /* IE и Edge */
+    /* Плавный скролл для нативных действий (колесико, тачпад) */
+    scroll-behavior: smooth;
+
+    /* Скрываем нижний скроллбар */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
 }
-
-/* Скрываем нижний скроллбар для Chrome, Safari, Opera */
 .board-centered::-webkit-scrollbar {
     display: none;
 }
@@ -223,29 +209,41 @@ export default {
 .kanban-board {
     display: flex;
     gap: 16px;
-    padding-bottom: 16px;
-    /* Ширина будет определяться контентом (колонками) */
-    width: max-content;
+    width: max-content; /* Позволяет доске расширяться за пределы экрана */
 }
 
-/* Анимация колонок (оставляем как было, если использовалась) */
+/* Обертка колонки: запрещаем сжатие и задаем фиксированную/минимальную ширину */
+.kanban-column-wrapper {
+    flex-shrink: 0;
+    width: 320px; /* Или ваше стандартное значение ширины колонки */
+    /* Если ширина задается внутри KanbanColumn, можно убрать width отсюда */
+}
+
+/* Анимация перехода колонок */
 .board-columns-move {
-    transition: transform 0.3s ease;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.board-columns-enter-active,
+.board-columns-leave-active {
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.board-columns-enter-from,
+.board-columns-leave-to {
+    opacity: 0;
+    transform: scale(0.95);
 }
 
-/* === МОБИЛЬНЫЕ СТИЛИ (без изменений) === */
+/* === МОБИЛЬНЫЕ СТИЛИ (остаются без изменений) === */
 .mobile-tabs-wrapper {
     overflow-x: auto;
     margin-bottom: 12px;
     scrollbar-width: none;
 }
-.mobile-tabs-wrapper::-webkit-scrollbar {
-    display: none;
-}
+.mobile-tabs-wrapper::-webkit-scrollbar { display: none; }
 .mobile-tabs {
     display: flex;
     gap: 8px;
-    padding-bottom: 4px;
+    padding: 0 16px 4px;
 }
 .mobile-tab {
     display: flex;
@@ -265,14 +263,5 @@ export default {
     background: #3b82f6;
     color: white;
     border-color: #3b82f6;
-}
-.tab-count {
-    background: rgba(0,0,0,0.1);
-    padding: 2px 7px;
-    border-radius: 10px;
-    font-size: 11px;
-}
-.mobile-tab.active .tab-count {
-    background: rgba(255,255,255,0.2);
 }
 </style>
