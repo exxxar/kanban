@@ -4,12 +4,39 @@ import { apiRequest } from '@/stores/utils/api.js'
 export default {
     async createTask(uuid, task) {
         this.loading = true
+        this.error = null
+
         try {
-            const { data } = await apiRequest('post', `/api/boards/${uuid}/tasks`, task)
-            const column = this.getColumnById(data.column_id)
-            if (column) column.tasks.unshift(data)
-            return data
+            const response = await apiRequest(
+                'post',
+                `/api/boards/${uuid}/tasks`,
+                task
+            )
+
+            // Поддерживаем оба формата ответа API
+            const createdTask = response.data?.task ?? response.data
+
+            if (!createdTask?.id) {
+                throw new Error('Сервер не вернул созданную задачу')
+            }
+
+            const column = this.getColumnById(createdTask.column_id)
+
+            if (column) {
+                // Защита от повторного добавления
+                const exists = column.tasks.some(
+                    item => item.id === createdTask.id
+                )
+
+                if (!exists) {
+                    column.tasks.unshift(createdTask)
+                }
+            }
+
+            return createdTask
+
         } catch (e) {
+            console.error('Ошибка создания задачи:', e)
             this.error = 'Не удалось создать задачу'
             throw e
         } finally {

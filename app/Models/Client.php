@@ -12,7 +12,7 @@ class Client extends Model
     use HasFactory;
 
     protected $fillable = [
-        'task_id', 'source', 'phone', 'contact_person', 'company_name',
+        'board_id', 'source', 'phone', 'contact_person', 'company_name',
         'address', 'links', 'interaction_stage', 'deal_comment',
         'partner', 'cost', 'placement_type','custom_data',
 

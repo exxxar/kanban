@@ -36,17 +36,6 @@ Route::get('/board/{uuid}', [BoardController::class, 'show'])
     ->middleware('board.access')
     ->name('board.show');
 
-// Управление доступом доски использует браузерную сессию Laravel.
-// URL оставлены прежними (/api/boards/...), чтобы не менять frontend.
-Route::prefix('api/boards')->middleware('board.access')->group(function () {
-    Route::get('{uuid}/access', [BoardAccessController::class, 'show']);
-    Route::put('{uuid}/access', [BoardAccessController::class, 'updateAccess']);
-    Route::post('{uuid}/access/members', [BoardAccessController::class, 'invite']);
-    Route::post('{uuid}/access/members/bulk', [BoardAccessController::class, 'inviteBatch']);
-    Route::patch('{uuid}/access/members/{userId}', [BoardAccessController::class, 'updateMember']);
-    Route::delete('{uuid}/access/members/{userId}', [BoardAccessController::class, 'removeMember']);
-    Route::get('{uuid}/access/roles', [BoardAccessController::class, 'roles']);
-});
 
 Route::get('/sw.js', function () {
     $path = public_path('sw.js');

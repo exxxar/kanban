@@ -40,17 +40,10 @@ class Kernel extends HttpKernel
         ],
 
         'api' => [
+            // Sanctum сам подключает cookies, session и CSRF для stateful SPA-запросов.
             \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
             \Illuminate\Routing\Middleware\ThrottleRequests::class . ':api',
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
-        ],
-
-
-        'web.session' => [
-            \App\Http\Middleware\EncryptCookies::class,
-            \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
-            \Illuminate\Session\Middleware\StartSession::class,
-          /*  \App\Http\Middleware\VerifyCsrfToken::class,*/
         ],
     ];
 

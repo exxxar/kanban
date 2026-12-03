@@ -25,7 +25,7 @@
         <div v-else class="tasks-list">
             <div v-for="task in tasks" :key="task.id" class="task-item" @click="openTask(task)">
                 <div class="task-item-header">
-                    <span class="task-title">{{ task.title }}</span>
+                    <span class="task-title">#{{ task.id }} {{ task.title }}</span>
                     <span class="task-column" :style="{ background: task.column?.config?.color || '#e9ecef', color: '#333' }">
                         {{ task.column?.title || 'Без этапа' }}
                     </span>

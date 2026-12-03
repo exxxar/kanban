@@ -91,7 +91,8 @@ class TaskController extends Controller
             $client = null;
 
             if (!empty($validated['client_id'])) {
-                $client = Client::findOrFail($validated['client_id']);
+                $client = Client::where('board_id', $board->id)
+                    ->findOrFail($validated['client_id']);
 
                 if (!empty($validated['client'])) {
                     $client->fill($this->filterClientAttributes($validated['client'], $client));
@@ -99,6 +100,7 @@ class TaskController extends Controller
                 }
             } elseif (!empty($validated['client'])) {
                 $client = new Client();
+                $client->board_id = $board->id;
                 $client->fill($this->filterClientAttributes($validated['client'], $client));
                 $client->save();
             }
@@ -173,8 +175,14 @@ class TaskController extends Controller
             }
 
             if (array_key_exists('client_id', $validated)) {
-                // Explicit client_id: attach an existing client or detach when null.
-                $task->client_id = $validated['client_id'];
+                // Explicit client_id: attach only a client from the same board or detach.
+                if ($validated['client_id'] === null) {
+                    $task->client_id = null;
+                } else {
+                    $client = Client::where('board_id', $task->board_id)
+                        ->findOrFail($validated['client_id']);
+                    $task->client_id = $client->id;
+                }
             }
 
             if (array_key_exists('client', $validated)) {
@@ -182,6 +190,7 @@ class TaskController extends Controller
 
                 if (!$client && !empty($validated['client'])) {
                     $client = new Client();
+                    $client->board_id = $task->board_id;
                 }
 
                 if ($client) {
@@ -331,6 +340,7 @@ class TaskController extends Controller
         $fillable = array_diff($client->getFillable(), [
             'id',
             'task_id',
+            'board_id',
             'created_at',
             'updated_at',
         ]);

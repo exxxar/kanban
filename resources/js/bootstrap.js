@@ -1,82 +1,107 @@
-/**
- * We'll load the axios HTTP library which allows us to easily issue requests
- * to our Laravel back-end. This library automatically handles sending the
- * CSRF token as a header based on the value of the "XSRF" token cookie.
- */
 
 import axios from 'axios';
 
+// ==========================================
+// AXIOS
+// ==========================================
+
 window.axios = axios;
 
-window.axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
+axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
+
+// Работа с Laravel Session / Sanctum
+axios.defaults.withCredentials = true;
+axios.defaults.withXSRFToken = true;
+
+// Не устанавливаем X-CSRF-TOKEN вручную из meta.
+// Axios самостоятельно передаёт X-XSRF-TOKEN из cookie.
 
 // ==========================================
-// ДОБАВЛЕНА ПОДДЕРЖКА CSRF ТОКЕНА
-// ==========================================
-// Ищем стандартный тег csrf-token, если его нет — ищем ваш тег token
-let token = document.head.querySelector('meta[name="csrf-token"]');
-if (!token) {
-    token = document.head.querySelector('meta[name="token"]');
-}
-
-if (token) {
-    window.axios.defaults.headers.common['X-CSRF-TOKEN'] = token.content;
-} else {
-    console.error('CSRF token not found: https://laravel.com/docs/csrf#csrf-x-csrf-token');
-}
+// ИНИЦИАЛИЗАЦИЯ CSRF
 // ==========================================
 
-/**
- * Echo exposes an expressive API for subscribing to channels and listening
- * for events that are broadcast by Laravel. Echo and event broadcasting
- * allows your team to easily build robust real-time web applications.
- */
+// Получаем CSRF-cookie до отправки изменяющих запросов.
+window.csrfReady = axios.get('/sanctum/csrf-cookie')
+    .then(() => {
+        console.info('CSRF cookie successfully initialized');
+    })
+    .catch((error) => {
+        console.error(
+            'Failed to initialize CSRF cookie:',
+            error.response?.status,
+            error.message
+        );
+    });
+
+// Ждём инициализации перед POST / PUT / PATCH / DELETE.
+axios.interceptors.request.use(async (config) => {
+    const method = (config.method || 'get').toLowerCase();
+
+    const modifyingMethods = ['post', 'put', 'patch', 'delete'];
+
+    if (modifyingMethods.includes(method)) {
+        await window.csrfReady;
+    }
+
+    return config;
+});
+
+// ==========================================
+// PWA INSTALLATION
+// ==========================================
+
+let deferredPrompt = null;
+
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+
+    const modalElement = document.getElementById('installPwaModal');
+
+    if (modalElement && window.bootstrap) {
+        const modal = new window.bootstrap.Modal(modalElement);
+        modal.show();
+    }
+});
+
+window.installPWA = () => {
+    if (!deferredPrompt) return;
+
+    deferredPrompt.prompt();
+
+    deferredPrompt.userChoice.then(() => {
+        deferredPrompt = null;
+
+        const modalElement = document.getElementById('installPwaModal');
+
+        if (modalElement && window.bootstrap) {
+            const modal = window.bootstrap.Modal.getInstance(modalElement);
+
+            if (modal) {
+                modal.hide();
+            }
+        }
+    });
+};
+
+// ==========================================
+// LARAVEL ECHO (OPTIONAL)
+// ==========================================
 
 // import Echo from 'laravel-echo';
-
 // import Pusher from 'pusher-js';
+
 // window.Pusher = Pusher;
 
 // window.Echo = new Echo({
 //     broadcaster: 'pusher',
 //     key: import.meta.env.VITE_PUSHER_APP_KEY,
 //     cluster: import.meta.env.VITE_PUSHER_APP_CLUSTER ?? 'mt1',
-//     wsHost: import.meta.env.VITE_PUSHER_HOST ? import.meta.env.VITE_PUSHER_HOST : `ws-${import.meta.env.VITE_PUSHER_APP_CLUSTER}.pusher.com`,
+//     wsHost: import.meta.env.VITE_PUSHER_HOST
+//         ? import.meta.env.VITE_PUSHER_HOST
+//         : `ws-${import.meta.env.VITE_PUSHER_APP_CLUSTER}.pusher.com`,
 //     wsPort: import.meta.env.VITE_PUSHER_PORT ?? 80,
 //     wssPort: import.meta.env.VITE_PUSHER_PORT ?? 443,
 //     forceTLS: (import.meta.env.VITE_PUSHER_SCHEME ?? 'https') === 'https',
 //     enabledTransports: ['ws', 'wss'],
 // });
-
-let deferredPrompt = null
-
-window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault()
-    deferredPrompt = e
-
-    // Показываем кнопку "Установить"
-    const modalElement = document.getElementById('installPwaModal')
-    if (modalElement) {
-        const modal = new bootstrap.Modal(modalElement)
-        modal.show()
-    }
-})
-
-window.installPWA = ()=> {
-    if (!deferredPrompt) return
-
-    deferredPrompt.prompt()
-
-    deferredPrompt.userChoice.then(() => {
-        deferredPrompt = null
-
-        // Закрываем модалку после установки
-        const modalElement = document.getElementById('installPwaModal')
-        if (modalElement) {
-            const modal = bootstrap.Modal.getInstance(modalElement)
-            if (modal) {
-                modal.hide()
-            }
-        }
-    })
-}

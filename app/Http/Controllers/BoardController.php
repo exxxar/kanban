@@ -37,7 +37,7 @@ class BoardController extends Controller
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
 
-        $sources = Client::whereHas('task', function ($query) use ($board) {
+        $sources = Client::whereHas('tasks', function ($query) use ($board) {
             $query->where('board_id', $board->id);
         })
             ->whereNotNull('source')

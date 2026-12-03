@@ -1,96 +1,131 @@
+
 <template>
     <div class="client-card-compact">
-        <!-- Основная информация -->
-        <div class="client-main-row">
-            <div class="client-avatar">
-                {{ getInitials(task.client.company_name || task.client.contact_person) }}
-            </div>
-            <div class="client-info">
-                <div class="client-company">
-                    {{ task.client.company_name || 'Без названия' }}
+        <template v-if="client">
+            <!-- Основная информация -->
+            <div class="client-main-row">
+                <div class="client-avatar">
+                    {{ getInitials(client.company_name || client.contact_person) }}
                 </div>
-                <div class="client-contact">
-                    <span v-if="task.client.contact_person" class="contact-name">
-                        {{ task.client.contact_person }}
-                    </span>
-                    <span v-if="task.client.phone" class="contact-phone">
-                        <i class="fa-solid fa-phone"></i>
-                        {{ task.client.phone }}
-                    </span>
+
+                <div class="client-info">
+                    <div class="client-company">
+                        {{ client.company_name || 'Без названия' }}
+                    </div>
+
+                    <div class="client-contact">
+                        <span v-if="client.contact_person" class="contact-name">
+                            {{ client.contact_person }}
+                        </span>
+
+                        <span v-if="client.phone" class="contact-phone">
+                            <i class="fa-solid fa-phone"></i>
+                            {{ client.phone }}
+                        </span>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <!-- Индикаторы дополнительных полей -->
-        <div v-if="hasIndicators" class="client-indicators">
-            <!-- Источник -->
-            <span
-                v-if="task.client.source"
-                class="indicator"
-                :title="`Источник: ${task.client.source}`"
-            >
-                <i class="fa-solid fa-bullseye"></i>
-            </span>
+            <!-- Индикаторы дополнительных полей -->
+            <div v-if="hasIndicators" class="client-indicators">
+                <span
+                    v-if="client.source"
+                    class="indicator"
+                    :title="`Источник: ${client.source}`"
+                >
+                    <i class="fa-solid fa-bullseye"></i>
+                </span>
 
-            <!-- Стоимость -->
-            <span
-                v-if="task.client.cost"
-                class="indicator indicator-cost"
-                :title="`Стоимость: ${formatCost(task.client.cost)}`"
-            >
-                <i class="fa-solid fa-ruble-sign"></i>
-            </span>
+                <span
+                    v-if="client.cost"
+                    class="indicator indicator-cost"
+                    :title="`Стоимость: ${formatCost(client.cost)}`"
+                >
+                    <i class="fa-solid fa-ruble-sign"></i>
+                </span>
 
-            <span v-if="task.client.payment_status" class="indicator" :title="`Оплата: ${paymentStatusLabel(task.client.payment_status)}`">
-                <i class="fa-solid fa-wallet"></i>
-            </span>
-            <span v-if="task.client.contract_status === 'signed'" class="indicator" title="Договор подписан"><i class="fa-solid fa-file-signature"></i></span>
-            <span v-if="task.client.act_status === 'signed'" class="indicator" title="Акт подписан"><i class="fa-solid fa-file-circle-check"></i></span>
+                <span
+                    v-if="client.payment_status"
+                    class="indicator"
+                    :title="`Оплата: ${paymentStatusLabel(client.payment_status)}`"
+                >
+                    <i class="fa-solid fa-wallet"></i>
+                </span>
 
-            <!-- Адрес -->
-            <span
-                v-if="task.client.address"
-                class="indicator"
-                :title="`Адрес: ${task.client.address}`"
-            >
-                <i class="fa-solid fa-location-dot"></i>
-            </span>
+                <span
+                    v-if="client.contract_status === 'signed'"
+                    class="indicator"
+                    title="Договор подписан"
+                >
+                    <i class="fa-solid fa-file-signature"></i>
+                </span>
 
-            <!-- Партнёр -->
-            <span
-                v-if="task.client.partner"
-                class="indicator"
-                :title="`Партнёр: ${task.client.partner}`"
-            >
-                <i class="fa-solid fa-user-group"></i>
-            </span>
+                <span
+                    v-if="client.act_status === 'signed'"
+                    class="indicator"
+                    title="Акт подписан"
+                >
+                    <i class="fa-solid fa-file-circle-check"></i>
+                </span>
 
-            <!-- Вид услуги -->
-            <span
-                v-if="task.client.placement_type"
-                class="indicator"
-                :title="`Услуга: ${task.client.placement_type}`"
-            >
-                <i class="fa-solid fa-box"></i>
-            </span>
+                <span
+                    v-if="client.address"
+                    class="indicator"
+                    :title="`Адрес: ${client.address}`"
+                >
+                    <i class="fa-solid fa-location-dot"></i>
+                </span>
 
-            <!-- Ссылки -->
-            <span
-                v-if="task.client.links && task.client.links.length > 0"
-                class="indicator"
-                :title="`Ссылок: ${task.client.links.length}`"
-            >
-                <i class="fa-solid fa-link"></i>
-            </span>
+                <span
+                    v-if="client.partner"
+                    class="indicator"
+                    :title="`Партнёр: ${client.partner}`"
+                >
+                    <i class="fa-solid fa-user-group"></i>
+                </span>
 
-            <!-- Теги -->
-            <span
-                v-if="task.tags && task.tags.length > 0"
-                class="indicator indicator-tags"
-                :title="`Теги: ${task.tags.map(t => '#' + t.name).join(', ')}`"
-            >
+                <span
+                    v-if="client.placement_type"
+                    class="indicator"
+                    :title="`Услуга: ${client.placement_type}`"
+                >
+                    <i class="fa-solid fa-box"></i>
+                </span>
+
+                <span
+                    v-if="client.links && client.links.length > 0"
+                    class="indicator"
+                    :title="`Ссылок: ${client.links.length}`"
+                >
+                    <i class="fa-solid fa-link"></i>
+                </span>
+
+                <span
+                    v-if="tags.length > 0"
+                    class="indicator indicator-tags"
+                    :title="`Теги: ${tags.map(t => '#' + t.name).join(', ')}`"
+                >
+                    <i class="fa-solid fa-tags"></i>
+                    <span class="indicator-count">{{ tags.length }}</span>
+                </span>
+            </div>
+        </template>
+
+        <!-- Клиент отсутствует -->
+        <div v-else class="client-missing">
+            <div class="client-missing-icon">
+                <i class="fa-solid fa-user-slash"></i>
+            </div>
+            <div>
+                <div class="client-missing-title">Клиент не привязан</div>
+                <div class="client-missing-description">
+                    У задачи отсутствует связанный клиент
+                </div>
+            </div>
+
+            <span v-if="tags.length > 0" class="indicator indicator-tags">
                 <i class="fa-solid fa-tags"></i>
-                <span class="indicator-count">{{ task.tags.length }}</span>
+                <span class="indicator-count">{{ tags.length }}</span>
             </span>
         </div>
     </div>
@@ -99,22 +134,48 @@
 <script>
 export default {
     props: {
-        task: Object
+        task: {
+            type: Object,
+            default: () => ({})
+        }
     },
 
     computed: {
+        client() {
+            return this.task?.client || null
+        },
+
+        tags() {
+            return Array.isArray(this.task?.tags) ? this.task.tags : []
+        },
+
         hasIndicators() {
-            const c = this.task.client || {}
-            return c.source || c.cost || c.address || c.partner || c.payment_status || c.contract_status || c.act_status ||
-                c.placement_type || (c.links && c.links.length > 0) ||
-                (this.task.tags && this.task.tags.length > 0)
+            const c = this.client
+
+            if (!c) return false
+
+            return Boolean(
+                c.source ||
+                c.cost ||
+                c.address ||
+                c.partner ||
+                c.payment_status ||
+                c.contract_status ||
+                c.act_status ||
+                c.placement_type ||
+                (c.links && c.links.length > 0) ||
+                this.tags.length > 0
+            )
         }
     },
 
     methods: {
         getInitials(name) {
             if (!name) return '?'
-            return name.split(' ')
+
+            return String(name)
+                .split(' ')
+                .filter(Boolean)
                 .map(word => word[0])
                 .join('')
                 .toUpperCase()
@@ -122,7 +183,12 @@ export default {
         },
 
         paymentStatusLabel(status) {
-            return ({ unpaid: 'Не оплачено', pending: 'Ожидается оплата', partial: 'Оплачено частично', paid: 'Оплачено полностью' })[status] || status
+            return ({
+                unpaid: 'Не оплачено',
+                pending: 'Ожидается оплата',
+                partial: 'Оплачено частично',
+                paid: 'Оплачено полностью'
+            })[status] || status
         },
 
         formatCost(cost) {
@@ -144,7 +210,6 @@ export default {
     gap: 8px;
 }
 
-/* === ОСНОВНАЯ СТРОКА === */
 .client-main-row {
     display: flex;
     align-items: center;
@@ -207,7 +272,6 @@ export default {
     opacity: 0.7;
 }
 
-/* === ИНДИКАТОРЫ === */
 .client-indicators {
     display: flex;
     align-items: center;
@@ -276,9 +340,37 @@ export default {
     border: 1.5px solid white;
 }
 
-/* === TOOLTIP === */
-.indicator[title] {
-    position: relative;
+/* Клиент не привязан */
+.client-missing {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 9px;
+    background: #fff8e6;
+    border: 1px dashed #e8c879;
+    border-radius: 7px;
+    color: #856404;
+}
+
+.client-missing-icon {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #fff0c2;
+    border-radius: 7px;
+    flex-shrink: 0;
+}
+
+.client-missing-title {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.client-missing-description {
+    font-size: 10px;
+    opacity: 0.8;
 }
 
 .indicator[title]:hover::before {
@@ -321,6 +413,7 @@ export default {
         opacity: 0;
         transform: translateX(-50%) translateY(-4px);
     }
+
     to {
         opacity: 1;
         transform: translateX(-50%) translateY(0);

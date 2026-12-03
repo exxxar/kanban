@@ -58,7 +58,7 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 // =====================================================
 
 Route::prefix('boards')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware([ 'board.access'])
     ->group(function () {
 
 
@@ -97,7 +97,9 @@ Route::prefix('boards')
         )->name('boards.clients.finance');
 
         Route::get('{uuid}/clients', [BoardClientsController::class, 'index']);
-    //    Route::get('{uuid}/clients/{clientId}/finance', [ClientFinanceController::class, 'index']);
+        Route::post('{uuid}/clients', [BoardClientsController::class, 'store']);
+        Route::put('{uuid}/clients/{clientId}', [BoardClientsController::class, 'update']);
+        //    Route::get('{uuid}/clients/{clientId}/finance', [ClientFinanceController::class, 'index']);
         Route::post('{uuid}/clients/{clientId}/payments', [ClientFinanceController::class, 'storePayment']);
         Route::post('{uuid}/clients/{clientId}/invoices', [ClientFinanceController::class, 'storeInvoice']);
 
@@ -192,7 +194,7 @@ Route::prefix('boards')
 // =====================================================
 
 Route::prefix('online')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware([ 'board.access'])
     ->group(function () {
 
         Route::post('/heartbeat', [OnlineController::class, 'heartbeat']);
@@ -206,7 +208,7 @@ Route::prefix('online')
 // =====================================================
 
 Route::prefix('test')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware(['board.access'])
     ->group(function () {
 
         Route::post('/card', [HomeController::class, 'testCards']);
@@ -218,7 +220,7 @@ Route::prefix('test')
 // =====================================================
 
 Route::prefix('cards')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware([ 'board.access'])
     ->group(function () {
 
         // История сообщений
@@ -237,7 +239,7 @@ Route::prefix('cards')
 // =====================================================
 
 Route::prefix('columns')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware([ 'board.access'])
     ->group(function () {
 
         // Обновление колонки
@@ -270,7 +272,7 @@ Route::prefix('columns')
 // =====================================================
 
 Route::prefix('tasks')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware([ 'board.access'])
     ->group(function () {
 
         // Обновление задачи
@@ -299,7 +301,7 @@ Route::prefix('tasks')
 // =====================================================
 
 Route::prefix('tags')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware(['board.access'])
     ->group(function () {
 
         Route::delete('{tag}', [TagController::class, 'destroy']);
@@ -311,7 +313,7 @@ Route::prefix('tags')
 // =====================================================
 
 Route::prefix('clients')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware([ 'board.access'])
     ->group(function () {
 
         Route::get('/{clientId}/tasks', [App\Http\Controllers\Api\ClientController::class, 'getTasks']);
@@ -332,7 +334,7 @@ Route::prefix('clients')
 // =====================================================
 
 Route::prefix('ai')
-    ->middleware(['web.session', 'throttle:10,1'])
+    ->middleware([ 'throttle:10,1'])
     ->group(function () {
 
         // Анализ текста и извлечение клиентов
@@ -427,7 +429,7 @@ Route::post('/token', function (Request $request, \App\Services\BoardAccess $acc
 // =====================================================
 
 Route::prefix('task')
-    ->middleware(['web.session', 'board.access'])
+    ->middleware([ 'board.access'])
     ->group(function () {
 
         // Комментарии
@@ -451,14 +453,14 @@ Route::prefix('task')
 Route::delete(
     'comments/{comment}',
     [TaskCommentController::class, 'destroy']
-)->middleware(['web.session', 'board.access']);
+)->middleware([ 'board.access']);
 
 
 // Удаление вложения комментария
 Route::delete(
     'comments/{comment}/attachment',
     [TaskCommentController::class, 'deleteAttachment']
-)->middleware(['web.session', 'board.access']);
+)->middleware([ 'board.access']);
 
 
 // =====================================================

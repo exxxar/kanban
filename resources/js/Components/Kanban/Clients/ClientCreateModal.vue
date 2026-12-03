@@ -102,7 +102,7 @@
                     <div v-show="!isEdit || activeTab === 'form'">
                         <form @submit.prevent="submit">
 
-                            <!-- СЕКЦИЯ: Этап воронки -->
+                            <!-- Этап воронки нужен только при редактировании клиентской задачи -->
                             <div class="form-section">
                                 <div class="section-header">
                                     <div class="section-icon stage-icon">
@@ -682,7 +682,7 @@
                     </button>
                     <button
                         class="btn-footer btn-submit"
-                        :disabled="!form.column_id || loading"
+                        :disabled="(!!task && !form.column_id) || loading"
                         @click="submit"
                     >
                         <span v-if="loading" class="spinner"></span>
@@ -720,7 +720,7 @@ export default {
         client: { type: Object, default: null },
         task: { type: Object, default: null }
     },
-    emits: ['close', 'created', 'updated', 'reminders-updated'],
+    emits: ['close', 'created', 'updated', 'reminders-updated', 'open-new-task', 'open-task'],
 
     setup() {
         return { store: useKanbanStore() }
@@ -736,8 +736,8 @@ export default {
             activeTab: 'form',
             activitiesCount: 0,
             expandedSections: {
-                stage: false,
-                info: false,
+                stage: true,
+                info: true,
                 deal: false,
                 finance: false,
                 links: false,
@@ -1092,18 +1092,16 @@ export default {
 
         // === ОТПРАВКА ФОРМЫ ===
         async submit() {
-            if (!this.form.column_id) {
+            if (this.task && !this.form.column_id) {
                 alert('Пожалуйста, выберите этап воронки')
                 return
             }
 
             this.loading = true
-
             this.form.client.links = this.links.map(link => ({
                 url: link.url,
                 title: link.title
             }))
-
 
             if (!this.form.title.trim()) {
                 this.form.title = this.form.client.company_name || 'Новый клиент'
@@ -1111,6 +1109,10 @@ export default {
 
             try {
                 let response
+                const clientPayload = {
+                    ...this.form.client,
+                    custom_data: this.form.client.custom_data || {}
+                }
 
                 if (this.isEdit && this.task) {
                     const payload = {
@@ -1123,20 +1125,29 @@ export default {
                         labels: this.form.labels || [],
                         subtasks: this.form.subtasks || [],
                         tag_ids: this.form.tag_ids || [],
-                        client: this.form.client,
-                        custom_data: this.form.client.custom_data || {}
+                        client: clientPayload,
+                        custom_data: clientPayload.custom_data
                     }
 
                     response = await axios.put(`/api/tasks/${this.task.id}`, payload)
                     this.$emit('updated', response.data?.task || response.data)
+                } else if (this.isEdit && this.client?.id) {
+                    response = await axios.put(
+                        `/api/boards/${this.boardUuid}/clients/${this.client.id}`,
+                        clientPayload
+                    )
+                    this.$emit('updated', response.data?.client || response.data)
                 } else {
-                    response = await axios.post(`/api/boards/${this.boardUuid}/tasks`, this.form)
-                    this.$emit('created', response.data?.task || response.data)
+                    response = await axios.post(
+                        `/api/boards/${this.boardUuid}/clients`,
+                        clientPayload
+                    )
+                    this.$emit('created', response.data?.client || response.data)
                 }
 
                 this.close()
             } catch (e) {
-                console.error(e)
+                console.error('Ошибка сохранения клиента:', e)
                 alert(this.isEdit ? 'Ошибка обновления клиента' : 'Ошибка создания клиента')
             } finally {
                 this.loading = false

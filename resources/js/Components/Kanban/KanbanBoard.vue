@@ -373,20 +373,37 @@ export default {
 
 
         handleOpenNewTaskForClient(clientId) {
+            const clientName = this.editingClient?.company_name || '';
+
             this.closeClientModal();
+
             this.prefilledTaskClientId = clientId;
-            // Опционально: передать имя клиента для красивой плашки в TaskModal
-            this.prefilledTaskClientName = this.editingClient?.company_name || 'Неизвестный клиент';
+            this.prefilledTaskClientName = clientName;
             this.currentColumnId = this.clientPrefilledColumnId || this.defaultClientColumnId;
-            this.editingTask = null; // Важно: режим создания
+            this.editingTask = null;
             this.showTaskModal = true;
         },
 
-        handleOpenExistingTask(task) {
-            this.closeClientModal();
-            this.editingTask = task;
-            this.currentColumnId = task.column_id;
-            this.showTaskModal = true;
+        handleOpenExistingTask(payload) {
+            const task = payload?.task
+                ?? payload?.data?.task
+                ?? payload
+
+            if (!task?.id) {
+                console.error('Не удалось открыть задачу клиента. Некорректные данные:', payload)
+                this.showToast('Не удалось открыть задачу')
+                return
+            }
+
+            this.closeClientModal()
+
+            this.editingTask = { ...task }
+            this.currentColumnId = task.column_id
+                ?? task.column?.id
+                ?? null
+
+            this.prefilledTaskClientId = null
+            this.showTaskModal = true
         },
 
         closeTaskModal() {
@@ -607,8 +624,13 @@ export default {
 
         // === ЗАДАЧИ ===
         openTaskModal(columnId, task = null) {
-            // Если это клиент — открываем модалку редактирования клиента
-            if (task && task.client && typeof task.client === 'object') {
+            // Только карточки типа 0 открывают редактор клиента.
+            if (
+                task &&
+                Number(task.type) === 0 &&
+                task.client &&
+                typeof task.client === 'object'
+            ) {
                 this.openEditClientModal(task)
                 return
             }

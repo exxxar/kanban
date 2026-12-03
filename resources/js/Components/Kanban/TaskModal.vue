@@ -26,7 +26,7 @@
                 <!-- TABS (если редактируем) -->
                 <div v-if="task" class="modal-tabs">
                     <!-- 🆕 Вкладка "Детали карточки" (появляется только если есть тип) -->
-                    <button
+<!--                    <button
                         v-if="hasDetailsTab"
                         class="tab-btn"
                         :class="{ active: tab === 'details' }"
@@ -34,7 +34,7 @@
                     >
                         <i class="fa-solid fa-id-card me-2"></i>
                         Детали карточки
-                    </button>
+                    </button>-->
 
                     <button
                         class="tab-btn"
@@ -68,16 +68,25 @@
                 <div class="modal-body-custom">
 
                     <!-- 🆕 TAB: ДЕТАЛИ КАРТОЧКИ (Открывается по умолчанию, если есть тип) -->
-                    <div v-show="tab === 'details'" class="details-tab-content">
-                        <template v-if="task">
-                            <CardUser v-if="task.type === 1" :card="task"/>
-                            <CardOrder v-if="task.type === 2" :card="task"/>
-                            <CardText v-if="task.type === 3" :card="task"/>
-                            <CardFinance v-if="task.type === 4" :card="task"/>
-                            <CardDevelopment v-if="task.type === 5" :card="task"/>
-                        </template>
+<!--                    <template v-if="task">
+                        <CardUser
+                            v-if="task.type === 1 && task.client"
+                            :card="task"
+                        />
 
-                    </div>
+                        <div
+                            v-else-if="task.type === 1"
+                            class="alert alert-warning"
+                        >
+                            У этой карточки не загружены данные клиента.
+                            Проверьте связь задачи с клиентом.
+                        </div>
+
+                        <CardOrder v-else-if="task.type === 2" :card="task"/>
+                        <CardText v-else-if="task.type === 3" :card="task"/>
+                        <CardFinance v-else-if="task.type === 4" :card="task"/>
+                        <CardDevelopment v-else-if="task.type === 5" :card="task"/>
+                    </template>-->
 
 
                     <!-- TAB: ЗАДАЧА -->
@@ -113,19 +122,30 @@
                                 </div>
 
                                 <!-- Внутри секции "Основная информация", после поля "Название" -->
-                                <div v-if="local.client_id && !task" class="form-group full-width">
-                                    <div class="linked-client-badge">
+                                <div v-if="!task" class="form-group full-width">
+                                    <label class="form-label-custom">Связать с клиентом</label>
+                                    <div class="input-wrapper">
+                                        <i class="fa-solid fa-user-tie input-icon"></i>
+                                        <select v-model="local.client_id" class="custom-input client-select">
+                                            <option :value="null">Без привязки к клиенту</option>
+                                            <option
+                                                v-for="client in boardClients"
+                                                :key="client.id"
+                                                :value="client.id"
+                                            >
+                                                {{ (client.company_name || client.contact_person || ('Клиент #' + client.id)) + (client.phone ? ' — ' + client.phone : '') }}
+                                            </option>
+                                        </select>
+                                    </div>
+                                    <div v-if="local.client_id" class="linked-client-badge">
                                         <i class="fa-solid fa-link"></i>
-                                        <span>
-                                            Привязано к клиенту:
-                                            <strong>{{ prefilledClientName || 'ID: ' + local.client_id }}</strong>
-                                        </span>
+                                        <span>Задача будет связана с клиентом <strong>{{ selectedClientName }}</strong></span>
                                         <button type="button" class="unlink-btn" @click="local.client_id = null" title="Отвязать клиента">
                                             <i class="fa-solid fa-xmark"></i>
                                         </button>
                                     </div>
                                     <small class="text-muted" style="margin-top: 4px; display: block;">
-                                        Эта задача будет автоматически связана с карточкой данного клиента.
+                                        Можно создать задачу без клиента или выбрать существующую запись.
                                     </small>
                                 </div>
 
@@ -720,9 +740,7 @@ export default {
     data() {
         const store = useKanbanStore()
 
-        const initialTab = (this.task && this.task.type && [1, 2, 3, 4, 5, 6].includes(this.task.type))
-            ? 'details'
-            : 'task'
+        const initialTab = 'task'
 
         const local = this.task
             ? {
@@ -739,7 +757,7 @@ export default {
                 tag_ids: [],
                 labels: ['development'],
                 column_id: this.columnId,
-                client_id: this.prefilledClientId || null,
+                client_id: this.prefilledClientId ? Number(this.prefilledClientId) : null,
                 subtasks: [],
                 custom_data: {}
             }
@@ -775,6 +793,7 @@ export default {
                 'Другое': ['legal', 'hr', 'logistics', 'production']
             },
             local,
+            boardClients: [],
             newSubtask: '',
             newTagName: '',
             newTagColor: '#999999'
@@ -788,6 +807,10 @@ export default {
         },
         taskTags() {
             return [...(this.task?.tags || []), ...(this.store?.tags || [])]
+        },
+        selectedClientName() {
+            const client = this.boardClients.find(item => Number(item.id) === Number(this.local.client_id))
+            return client?.company_name || client?.contact_person || (this.local.client_id ? `#${this.local.client_id}` : '')
         },
         allCategories() {
             // Базовые категории + кастомные из конфига доски
@@ -813,6 +836,7 @@ export default {
             this.isVisible = true
             this.initSortable()
             this.initCollapsedGroups()
+            this.loadBoardClients()
         })
     },
     watch: {
@@ -826,6 +850,17 @@ export default {
     },
 
     methods: {
+        async loadBoardClients() {
+            if (!this.boardUuid) return
+            try {
+                const { data } = await axios.get(`/api/boards/${this.boardUuid}/clients?per_page=500`)
+                this.boardClients = data.clients || []
+            } catch (error) {
+                console.error('Не удалось загрузить список клиентов доски:', error)
+                this.boardClients = []
+            }
+        },
+
         initCollapsedGroups() {
             // Сворачиваем все группы, кроме тех, где есть выбранные категории
             const groups = { ...this.labelGroups }
@@ -1084,11 +1119,15 @@ export default {
             this.local.tag_ids = [...this.local.tag_ids]
 
             if (!this.local.id) {
-                await this.store.createTask(this.store.board.uuid, this.local)
-                this.$emit('add-task', this.local)
+                const createdTask = await this.store.createTask(
+                    this.store.board.uuid,
+                    this.local
+                )
+
+                this.$emit('add-task', createdTask)
             } else {
-                await this.store.updateTask(this.local)
-                this.$emit('edit-task', this.local)
+                const updatedTask = await this.store.updateTask(this.local)
+                this.$emit('edit-task', updatedTask)
             }
 
             this.close()
@@ -2502,6 +2541,12 @@ export default {
 }
 
 /* === ИНДИКАТОР ПРИВЯЗАННОГО КЛИЕНТА === */
+.client-select {
+    width: 100%;
+    padding-left: 42px;
+    appearance: auto;
+}
+
 .linked-client-badge {
     display: flex;
     align-items: center;

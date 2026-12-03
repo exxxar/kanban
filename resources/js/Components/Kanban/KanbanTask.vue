@@ -230,8 +230,7 @@ export default {
 
     computed: {
         isClient() {
-            // Наличие связи client — основной признак клиентской карточки.
-            return !!this.task?.client;
+            return Number(this.task?.type) === 0 && !!this.task?.client;
         },
 
         cardComponent() {
