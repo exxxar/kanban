@@ -179,8 +179,11 @@ export default {
 .board-wrapper {
     display: flex;
     flex-direction: column;
-    height: calc(100vh - 200px); /* Явная высота - подстройте под ваш layout */
-    min-height: 500px; /* Минимальная высота */
+    /* Используем 100% высоты родителя. Если родитель не имеет высоты,
+       сработает min-height. Избегаем жесткого calc(), который ломается при изменении шапки */
+    height: 100%;
+    min-height: 60vh;
+    max-height: calc(100vh - 120px); /* Страховка от выхода за пределы экрана */
     overflow: hidden;
 }
 
@@ -190,6 +193,7 @@ export default {
     padding: 12px 16px;
     border-bottom: 1px solid #e2e8f0;
     background: #ffffff;
+    z-index: 10;
 }
 
 .column-selector {
@@ -344,14 +348,15 @@ export default {
     color: #64748b;
 }
 
-/* === ОСНОВНАЯ ДОСКА === */
+/* === ОСНОВНАЯ ДОСКА (ЗДЕСЬ БЫЛИ ИСПРАВЛЕНИЯ) === */
 .board-centered {
     flex: 1;
-    min-height: 0; /* КРИТИЧНО для flex-контейнеров! */
-    overflow-x: auto;
-    overflow-y: auto;
+    /* КРИТИЧЕСКИ ВАЖНО для Flexbox: разрешает контейнеру сжиматься и включать скролл */
+    min-height: 0;
+    min-width: 0;
+
+    overflow: auto; /* Включает скролл по обеим осям при необходимости */
     padding: 16px;
-    scroll-behavior: smooth;
 
     /* Видимый скроллбар */
     scrollbar-width: thin;
@@ -381,15 +386,15 @@ export default {
 
 .kanban-board {
     display: flex;
+    flex-wrap: nowrap; /* ЗАПРЕЩАЕМ перенос колонок на новую строку */
     gap: 16px;
-    width: max-content;
-    min-width: 100%;
-    height: 100%; /* Чтобы колонки растягивались по высоте */
+    width: max-content; /* Доска растягивается ровно по шине своих колонок */
+    /* Убрали min-width: 100%, так как он заставлял доску растягивать родителя */
 }
 
 .kanban-column-wrapper {
-    flex-shrink: 0;
-    width: 320px;
+    /* Жесткая фиксация размера: не расти (0), не сжиматься (0), базовая ширина 320px */
+    flex: 0 0 320px;
     display: flex;
     flex-direction: column;
 }
