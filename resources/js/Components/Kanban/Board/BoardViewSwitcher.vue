@@ -3,7 +3,6 @@
         <div class="filter-wrapper">
             <BoardFilter />
         </div>
-
         <!-- Переключение представления -->
         <div class="board-view-switch-wrap">
             <button type="button" class="mobile-view-menu-trigger" @click="$emit('update:mobileViewMenuOpen', true)">

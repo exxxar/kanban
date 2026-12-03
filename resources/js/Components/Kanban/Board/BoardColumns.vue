@@ -11,6 +11,7 @@
                     :class="{ 'active': activeColumn === col.id }"
                     @click="openColumn(col)"
                 >
+
                     <span class="tab-title">{{ col.title }}</span>
                     <span class="tab-count">{{ col.tasks?.length || 0 }}</span>
                 </button>
@@ -18,6 +19,7 @@
         </div>
 
         <div class="mobile-content">
+
             <template v-if="activeColumnData">
                 <KanbanColumn
                     :column="activeColumnData"
