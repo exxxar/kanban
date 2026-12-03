@@ -57,7 +57,12 @@ class Client extends Model
 
     public function task(): BelongsTo
     {
-        return $this->belongsTo(Task::class);
+        return $this->belongsTo(Task::class); // Старая связь (одна основная задача)
+    }
+
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(Task::class); // Новая связь (все задачи клиента)
     }
 
     public function activities(): HasMany

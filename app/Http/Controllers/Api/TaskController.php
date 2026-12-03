@@ -89,6 +89,8 @@ class TaskController extends Controller
             'description' => 'nullable|string',
             'priority' => 'sometimes|in:low,medium,high',
             'due_date' => 'nullable|date',
+            'column_id' => 'sometimes|integer|exists:columns,id', // <-- ДОБАВИТЬ
+            'client_id' => 'nullable|integer|exists:clients,id',  // <-- ДОБАВИТЬ
             'labels' => 'sometimes|array',
             'tag_ids' => 'sometimes|array',
             'subtasks' => 'sometimes|array',

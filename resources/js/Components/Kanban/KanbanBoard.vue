@@ -91,6 +91,7 @@
             :task="editingClientTask"
             @close="closeClientModal"
             @open-new-task="handleOpenNewTaskForClient"
+            @open-task="handleOpenExistingTask"
             @created="onClientCreated"
             @updated="onClientUpdated"
             @reminders-updated="loadReminderAlerts"
@@ -370,16 +371,30 @@ export default {
 
     methods: {
 
-        handleOpenNewTaskForClient(clientId, clientName = '') {
+
+        handleOpenNewTaskForClient(clientId) {
             this.closeClientModal();
-
             this.prefilledTaskClientId = clientId;
-            this.prefilledTaskClientName = clientName; // <-- Передаем имя
+            // Опционально: передать имя клиента для красивой плашки в TaskModal
+            this.prefilledTaskClientName = this.editingClient?.company_name || 'Неизвестный клиент';
             this.currentColumnId = this.clientPrefilledColumnId || this.defaultClientColumnId;
-            this.editingTask = null;
-
+            this.editingTask = null; // Важно: режим создания
             this.showTaskModal = true;
         },
+
+        handleOpenExistingTask(task) {
+            this.closeClientModal();
+            this.editingTask = task;
+            this.currentColumnId = task.column_id;
+            this.showTaskModal = true;
+        },
+
+        closeTaskModal() {
+            this.showTaskModal = false;
+            this.editingTask = null;
+            this.prefilledTaskClientId = null; // Очищаем после закрытия
+        },
+
         selectBoardView(view) {
             this.activeView = view
             this.mobileViewMenuOpen = false
@@ -609,10 +624,6 @@ export default {
         },
 
 
-        closeTaskModal() {
-            this.showTaskModal = false
-            this.editingTask = null
-        },
 
         async saveTask(task) {
             if (task.id) {
