@@ -136,6 +136,7 @@
             :column-id="currentColumnId"
             :board-uuid="initialBoard.uuid"
             :prefilled-client-id="prefilledTaskClientId"
+            :prefilled-client-name="prefilledTaskClientName"
             @close="closeTaskModal"
             @save="saveTask"
             @reminders-updated="loadReminderAlerts"
@@ -242,6 +243,7 @@ export default {
             mobileMenuOpen: false,
             isMobile: false,
             prefilledTaskClientId: null,
+            prefilledTaskClientName: null,
             selectedColumn: null,
             showNotifications: false,
             activeColumn: 0,
@@ -367,21 +369,15 @@ export default {
     },
 
     methods: {
-        // === НОВЫЙ МЕТОД: Обработка создания задачи из модалки клиента ===
-        handleOpenNewTaskForClient(clientId) {
-            // 1. Закрываем модалку клиента
+
+        handleOpenNewTaskForClient(clientId, clientName = '') {
             this.closeClientModal();
 
-            // 2. Запоминаем ID клиента, чтобы задача к нему привязалась
             this.prefilledTaskClientId = clientId;
-
-            // 3. Указываем колонку (берем ту, где был клиент, или дефолтную)
+            this.prefilledTaskClientName = clientName; // <-- Передаем имя
             this.currentColumnId = this.clientPrefilledColumnId || this.defaultClientColumnId;
-
-            // 4. Сбрасываем редактируемую задачу (чтобы открылся режим "Создание", а не "Редактирование")
             this.editingTask = null;
 
-            // 5. Открываем модалку задачи
             this.showTaskModal = true;
         },
         selectBoardView(view) {

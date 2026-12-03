@@ -1,4 +1,4 @@
-<!-- TaskModal.vue -->
+
 <template>
     <Transition name="modal-fade">
         <div v-if="isVisible" class="modal-overlay" @click.self="handleOverlayClick">
@@ -112,13 +112,21 @@
                                     </div>
                                 </div>
 
-                                <!-- Внутри TaskModal.vue, в секции "Основная информация", после названия -->
+                                <!-- Внутри секции "Основная информация", после поля "Название" -->
                                 <div v-if="local.client_id && !task" class="form-group full-width">
-                                    <label class="form-label-custom">
-                                        <i class="fa-solid fa-link me-1" style="color: #10b981;"></i>
-                                        Привязано к клиенту (ID: {{ local.client_id }})
-                                    </label>
-                                    <small class="text-muted">Эта задача будет автоматически связана с карточкой клиента.</small>
+                                    <div class="linked-client-badge">
+                                        <i class="fa-solid fa-link"></i>
+                                        <span>
+                                            Привязано к клиенту:
+                                            <strong>{{ prefilledClientName || 'ID: ' + local.client_id }}</strong>
+                                        </span>
+                                        <button type="button" class="unlink-btn" @click="local.client_id = null" title="Отвязать клиента">
+                                            <i class="fa-solid fa-xmark"></i>
+                                        </button>
+                                    </div>
+                                    <small class="text-muted" style="margin-top: 4px; display: block;">
+                                        Эта задача будет автоматически связана с карточкой данного клиента.
+                                    </small>
                                 </div>
 
                                 <div class="form-group full-width">
@@ -628,14 +636,7 @@
 
                         </template>
 
-                        <!-- Карточки типов (если редактируем) -->
-                        <template v-if="task">
-                            <CardUser v-if="task.type === 1" :card="task"/>
-                            <CardOrder v-if="task.type === 2" :card="task"/>
-                            <CardText v-if="task.type === 3" :card="task"/>
-                            <CardFinance v-if="task.type === 4" :card="task"/>
-                            <CardDevelopment v-if="task.type === 5" :card="task"/>
-                        </template>
+
 
                     </form>
 
@@ -711,7 +712,8 @@ export default {
         task: Object,
         columnId: Number,
         boardUuid: { type: String, required: true },
-        prefilledClientId: { type: [Number, String], default: null } // <-- ДОБАВИТЬ
+        prefilledClientId: { type: [Number, String], default: null },
+        prefilledClientName: { type: String, default: '' } // <-- ДОБАВИТЬ: чтобы показывать имя, а не только ID
     },
     emits: ['close', 'add-task', 'edit-task', 'reminders-updated'],
 
@@ -849,9 +851,6 @@ export default {
             return this.collapsedGroups[groupName] ?? true
         },
 
-        toggleGroup(groupName) {
-            this.collapsedGroups[groupName] = !this.isGroupCollapsed(groupName)
-        },
 
 
         toggleGroup(groupName) {
@@ -2500,5 +2499,48 @@ export default {
     .collapsible-header-action span {
         display: none;
     }
+}
+
+/* === ИНДИКАТОР ПРИВЯЗАННОГО КЛИЕНТА === */
+.linked-client-badge {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: #f0fdf4; /* Светло-зеленый фон */
+    border: 1px solid #bbf7d0;
+    border-radius: 10px;
+    color: #166534;
+    font-size: 13px;
+}
+
+.linked-client-badge i.fa-link {
+    color: #10b981;
+    font-size: 14px;
+}
+
+.linked-client-badge strong {
+    color: #15803d;
+    font-weight: 700;
+}
+
+.unlink-btn {
+    margin-left: auto;
+    width: 28px;
+    height: 28px;
+    border: none;
+    background: transparent;
+    color: #ef4444;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+}
+
+.unlink-btn:hover {
+    background: #fee2e2;
+    transform: scale(1.1);
 }
 </style>
