@@ -12,24 +12,24 @@ class ClientController extends Controller
 
     public function getTasks(int $clientId)
     {
-        // 1. Получаем клиента
-        $client = \App\Models\Client::with('task')->findOrFail($clientId);
+        $client = \App\Models\Client::findOrFail($clientId);
 
-        // 2. ПРЯМОЙ ПОИСК: Ищем задачи, где явно указан client_id (современный способ)
-        $tasks = \App\Models\Task::where('client_id', $client->id)
+        // Находим board_id через основную задачу клиента
+        $boardId = $client->task ? $client->task->board_id : null;
+
+        // Ищем все задачи на этой доске, которые связаны с этим клиентом
+        // (либо через client_id в задаче, либо через hasOne связь)
+        $tasks = \App\Models\Task::where('board_id', $boardId)
+            ->where(function ($query) use ($clientId) {
+                $query->where('client_id', $clientId)
+                    ->orWhereHas('client', function ($q) use ($clientId) {
+                        $q->where('id', $clientId);
+                    });
+            })
             ->with(['column', 'tags', 'client'])
             ->withCount('comments')
             ->orderBy('created_at', 'desc')
             ->get();
-
-        // 3. ФОЛЛБЭК: Если прямых совпадений нет, ищем по старой связи task_id (для легаси-данных)
-        if ($tasks->isEmpty() && $client->task_id) {
-            $tasks = \App\Models\Task::where('id', $client->task_id)
-                ->with(['column', 'tags', 'client'])
-                ->withCount('comments')
-                ->orderBy('created_at', 'desc')
-                ->get();
-        }
 
         return response()->json([
             'success' => true,

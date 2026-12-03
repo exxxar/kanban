@@ -63,21 +63,44 @@ class TaskController extends Controller
     {
         $board = Board::where('uuid', $boardUuid)->firstOrFail();
 
-        // Используем существующий метод из ApiController
-        $request->merge(['board_uuid' => $boardUuid]);
-        return app(\App\Http\Controllers\ApiController::class)->create($request);
-    }
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'column_id' => 'required|integer|exists:columns,id',
+            'type' => 'sometimes|integer',
+            'priority' => 'sometimes|string',
+            'description' => 'nullable|string',
+            'due_date' => 'nullable|date',
+            'labels' => 'sometimes|array',
+            'subtasks' => 'sometimes|array',
+            'tag_ids' => 'sometimes|array',
+            'client' => 'sometimes|array', // <-- ВАЖНО: принимаем данные клиента
+        ]);
 
-    public function show(int $taskId)
-    {
-        $task = Task::with(['tags', 'client', 'comments','messages'])
-            ->withCount('comments')
-            ->findOrFail($taskId);
+        $task = Task::create([
+            'board_id' => $board->id,
+            'column_id' => $validated['column_id'],
+            'title' => $validated['title'],
+            'type' => $validated['type'] ?? 0,
+            'priority' => $validated['priority'] ?? 'low',
+            'description' => $validated['description'] ?? '',
+            'due_date' => $validated['due_date'] ?? null,
+            'labels' => $validated['labels'] ?? [],
+            'subtasks' => $validated['subtasks'] ?? [],
+        ]);
+
+        // Если это клиент (type=2) и переданы данные клиента, создаем связанную запись
+        if (isset($validated['client']) && $task->type == 2) {
+            $task->client()->create($validated['client']);
+        }
+
+        if (isset($validated['tag_ids'])) {
+            $task->tags()->sync($validated['tag_ids']);
+        }
 
         return response()->json([
             'success' => true,
-            'task' => $task,
-        ]);
+            'task' => $task->fresh()->load(['client', 'tags']),
+        ], 201);
     }
 
     public function update(Request $request, int $taskId)
@@ -89,15 +112,20 @@ class TaskController extends Controller
             'description' => 'nullable|string',
             'priority' => 'sometimes|in:low,medium,high',
             'due_date' => 'nullable|date',
-            'column_id' => 'sometimes|integer|exists:columns,id', // <-- ДОБАВИТЬ
-            'client_id' => 'nullable|integer|exists:clients,id',  // <-- ДОБАВИТЬ
+            'column_id' => 'sometimes|nullable|integer|exists:columns,id',
             'labels' => 'sometimes|array',
             'tag_ids' => 'sometimes|array',
             'subtasks' => 'sometimes|array',
             'custom_data' => 'sometimes|array',
+            'client' => 'sometimes|array', // <-- ВАЖНО: принимаем обновленные данные клиента
         ]);
 
         $task->update($validated);
+
+        // Если переданы данные клиента и у задачи уже есть клиент, обновляем его
+        if (isset($validated['client']) && $task->client) {
+            $task->client->update($validated['client']);
+        }
 
         if (isset($validated['tag_ids'])) {
             $task->tags()->sync($validated['tag_ids']);
@@ -106,6 +134,19 @@ class TaskController extends Controller
         return response()->json([
             'success' => true,
             'task' => $task->fresh()->load(['tags', 'client']),
+        ]);
+    }
+
+
+    public function show(int $taskId)
+    {
+        $task = Task::with(['tags', 'client', 'comments','messages'])
+            ->withCount('comments')
+            ->findOrFail($taskId);
+
+        return response()->json([
+            'success' => true,
+            'task' => $task,
         ]);
     }
 

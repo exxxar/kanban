@@ -48,8 +48,7 @@ class Task extends Model
 
     public function client()
     {
-        // Задача ПРИНАДЛЕЖИТ клиенту (так как client_id теперь в таблице tasks)
-        return $this->belongsTo(Client::class);
+        return $this->hasOne(Client::class);
     }
 
 
