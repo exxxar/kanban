@@ -17,7 +17,7 @@
         <BoardViewSwitcher
             v-model:active-view="activeView"
             v-model:mobile-view-menu-open="mobileViewMenuOpen"
-            :task-count="totalTasksCount + clientTasks.length"
+            :task-count="totalTasksCount"
             :client-count="clientTasks.length"
             :unviewed-reminders-count="unviewedRemindersCount"
             :view-menu-items="viewMenuItems"

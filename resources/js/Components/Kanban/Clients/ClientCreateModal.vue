@@ -736,8 +736,8 @@ export default {
             activeTab: 'form',
             activitiesCount: 0,
             expandedSections: {
-                stage: false,
-                info: false,
+                stage: true,
+                info: true,
                 deal: false,
                 finance: false,
                 links: false,
