@@ -18,21 +18,48 @@ class KanbanController extends Controller
 {
     public function getBoard($uuid)
     {
+        // Загружаем доску и колонки в правильном порядке
         $board = Board::where('uuid', $uuid)
             ->with([
                 'columns' => function ($q) {
-                    $q->withCount('tasks'); // 👈 вот это ключ
-                },
-                'columns.clients' => function ($q) {
-                    $q->withCount('tasks')->orderBy('position');
-                },
-                'columns.tasks' => function ($q) {
-                    $q->withCount('comments')
-                        ->orderBy('position', 'asc');
+                    $q->orderBy('position', 'asc');
                 }
             ])
-            ->first();
+            ->firstOrFail();
 
+        // Первая колонка доски
+        $firstColumn = $board->columns->first();
+
+        // Если есть хотя бы одна колонка —
+        // переносим в неё клиентов без column_id
+        if ($firstColumn) {
+            Client::where('board_id', $board->id)
+                ->whereNull('column_id')
+                ->update([
+                    'column_id' => $firstColumn->id
+                ]);
+        }
+
+        // Повторно загружаем данные доски
+        $board->load([
+            'columns' => function ($q) {
+                $q->withCount('tasks')
+                    ->orderBy('position', 'asc');
+            },
+
+            'columns.clients' => function ($q) {
+                $q->withCount('tasks')
+                    ->orderBy('position', 'asc');
+            },
+
+            'columns.tasks' => function ($q) {
+                $q->withCount('comments')
+                    ->orderBy('position', 'asc');
+            }
+        ]);
+
+        // Ограничиваем количество загружаемых задач,
+        // но не затрагиваем счётчик tasks_count
         $board->columns->each(function ($column) {
             $column->setRelation(
                 'tasks',

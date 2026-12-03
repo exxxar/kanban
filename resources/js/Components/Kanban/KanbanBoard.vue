@@ -297,7 +297,9 @@ export default {
             return this.store.columns.find(c => c.id === this.activeColumn)
         },
         totalTasksCount() {
-            return this.store.columns.reduce((sum, col) => sum + (col.tasks?.length || 0), 0)
+            return this.store.columns.reduce((sum, col) => sum + (col.tasks?.length || 0)
+                +(col.clients?.length || 0)
+                , 0)
         },
         activeViewLabel() {
             return ({
