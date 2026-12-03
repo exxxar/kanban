@@ -5,39 +5,37 @@ namespace App\Http\Controllers\AI;
 use App\Http\Controllers\Controller;
 use App\Models\Board;
 use App\Models\Task;
-use App\Services\OpenRouterService;
+use App\Services\LiteRouterService; // <-- ИЗМЕНЕНО
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class AIClientController extends Controller
 {
-    public function analyze(Request $request, OpenRouterService $openRouter)
+    public function analyze(Request $request, LiteRouterService $liteRouter) // <-- ИЗМЕНЕНО
     {
         $validated = $request->validate([
             'text' => ['required', 'string', 'min:5', 'max:20000'],
             'board_uuid' => ['required', 'string', 'exists:boards,uuid'],
         ]);
 
-        // UUID доски нужен для проверки существования и привязки запроса к CRM-контексту.
         Board::where('uuid', $validated['board_uuid'])->firstOrFail();
 
         try {
-            $result = $openRouter->extractClients($validated['text']);
+            $result = $liteRouter->extractClients($validated['text']); // <-- ИЗМЕНЕНО
         } catch (Throwable $e) {
             report($e);
             return response()->json([
-                'message' => config('app.debug') ? $e->getMessage() : 'Не удалось выполнить AI-анализ. Проверьте настройки OpenRouter и попробуйте ещё раз.',
+                'message' => config('app.debug') ? $e->getMessage() : 'Не удалось выполнить AI-анализ. Проверьте настройки LiteRouter и попробуйте ещё раз.', // <-- ИЗМЕНЕНО
             ], 502);
         }
 
-        // Защита от некорректного/чрезмерного ответа модели.
         $result['clients'] = array_slice($result['clients'] ?? [], 0, 50);
 
         return response()->json($result);
     }
 
-    public function analyzeTask(Request $request, OpenRouterService $openRouter)
+    public function analyzeTask(Request $request, LiteRouterService $liteRouter) // <-- ИЗМЕНЕНО
     {
         $validated = $request->validate([
             'text' => ['required', 'string', 'min:5', 'max:12000'],
@@ -45,11 +43,11 @@ class AIClientController extends Controller
         ]);
         Board::where('uuid', $validated['board_uuid'])->firstOrFail();
         try {
-            $result = $openRouter->extractTask($validated['text']);
+            $result = $liteRouter->extractTask($validated['text']); // <-- ИЗМЕНЕНО
         } catch (Throwable $e) {
             report($e);
             return response()->json([
-                'message' => config('app.debug') ? $e->getMessage() : 'Не удалось выполнить AI-анализ задачи. Проверьте настройки OpenRouter и попробуйте ещё раз.',
+                'message' => config('app.debug') ? $e->getMessage() : 'Не удалось выполнить AI-анализ задачи. Проверьте настройки LiteRouter и попробуйте ещё раз.', // <-- ИЗМЕНЕНО
             ], 502);
         }
         if (empty($result['task']['title'])) {
@@ -58,7 +56,7 @@ class AIClientController extends Controller
         return response()->json($result);
     }
 
-    public function improveNote(Request $request, OpenRouterService $openRouter)
+    public function improveNote(Request $request, LiteRouterService $liteRouter) // <-- ИЗМЕНЕНО
     {
         $validated = $request->validate([
             'board_uuid' => ['required', 'string', 'exists:boards,uuid'],
@@ -66,20 +64,15 @@ class AIClientController extends Controller
             'text' => ['required', 'string', 'min:3', 'max:20000'],
         ]);
         Board::where('uuid', $validated['board_uuid'])->firstOrFail();
-        // Теги не нужны модели: передаём текстовое содержимое, чтобы AI не мог вернуть произвольную разметку.
         $plainText = trim(strip_tags($validated['text']));
         try {
-            return response()->json(['content' => $openRouter->improveNote($validated['title'] ?? '', $plainText)]);
+            return response()->json(['content' => $liteRouter->improveNote($validated['title'] ?? '', $plainText)]); // <-- ИЗМЕНЕНО
         } catch (Throwable $e) {
             report($e);
-            return response()->json(['message' => config('app.debug') ? $e->getMessage() : 'Не удалось улучшить заметку. Проверьте настройки OpenRouter.'], 502);
+            return response()->json(['message' => config('app.debug') ? $e->getMessage() : 'Не удалось улучшить заметку. Проверьте настройки LiteRouter.'], 502); // <-- ИЗМЕНЕНО
         }
     }
 
-    /**
-     * Проверка потенциальных дублей перед импортом AI-клиентов.
-     * Сравнение ограничено текущей доской CRM.
-     */
     public function checkDuplicates(Request $request)
     {
         $validated = $request->validate([
@@ -150,5 +143,4 @@ class AIClientController extends Controller
 
         return response()->json(['duplicates' => $results]);
     }
-
 }
