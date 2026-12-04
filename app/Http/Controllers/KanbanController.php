@@ -18,6 +18,7 @@ class KanbanController extends Controller
 {
     public function getBoard($uuid)
     {
+
         // Загружаем доску и колонки в правильном порядке
         $board = Board::where('uuid', $uuid)
             ->with([
@@ -26,6 +27,7 @@ class KanbanController extends Controller
                 }
             ])
             ->firstOrFail();
+
 
         // Первая колонка доски
         $firstColumn = $board->columns->first();

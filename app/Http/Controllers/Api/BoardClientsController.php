@@ -55,6 +55,7 @@ class BoardClientsController extends Controller
     public function store(Request $request, string $uuid)
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
+
         $validated = $request->validate($this->clientRules());
 
         $client = new Client($validated);
@@ -97,7 +98,10 @@ class BoardClientsController extends Controller
      */
     public function destroy(string $uuid, int $taskId)
     {
+
         $board = Board::where('uuid', $uuid)->firstOrFail();
+
+
         // Должно быть: сначала ищем задачу
         $task = Task::where('board_id', $board->id)
             ->with('client')

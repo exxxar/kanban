@@ -56,6 +56,37 @@
                     :subtasks="task.subtasks"
                 />
             </div>
+
+            <!-- Связанный клиент обычной задачи -->
+            <div
+                v-if="!isClient && task.client"
+                class="task-linked-client"
+                role="button"
+                tabindex="0"
+                :aria-label="`Открыть карточку клиента: ${linkedClientTitle}`"
+                title="Открыть карточку клиента"
+                @click.stop="openLinkedClientModal"
+                @keydown.enter.stop.prevent="openLinkedClientModal"
+                @keydown.space.stop.prevent="openLinkedClientModal"
+            >
+                <div class="linked-client-icon">
+                    <i class="fa-solid fa-building-user"></i>
+                </div>
+
+                <div class="linked-client-info">
+                    <span class="linked-client-caption">Связанный клиент</span>
+                    <strong class="linked-client-name">
+                        {{ linkedClientTitle }}
+                    </strong>
+                    <span
+                        v-if="task.client.phone"
+                        class="linked-client-phone"
+                    >
+                        <i class="fa-solid fa-phone"></i>
+                        {{ task.client.phone }}
+                    </span>
+                </div>
+            </div>
         </div>
 
         <!-- МОДАЛЬНОЕ ОКНО ДЕЙСТВИЙ -->
@@ -257,6 +288,15 @@ export default {
                 (this.task.messages?.length > 0) ||
                 (this.task.attachments?.length > 0)
             );
+        },
+
+        linkedClientTitle() {
+            const client = this.task?.client || {};
+
+            return client.company_name
+                || client.contact_person
+                || client.name
+                || 'Клиент без названия';
         }
     },
 
@@ -274,6 +314,14 @@ export default {
 
         openCardEditor() {
             this.$emit(this.isClient ? 'edit-client' : 'edit-task', this.task);
+        },
+
+        openLinkedClientModal() {
+            if (!this.task?.client) return;
+
+            // Передаём родителю исходную задачу: существующий обработчик
+            // откроет ClientCreateModal с task.client и самой задачей.
+            this.$emit('edit-client', this.task);
         },
 
         closeActionsModal() {
@@ -379,6 +427,78 @@ export default {
 }
 
 /* === АКЦЕНТ ДЛЯ КЛИЕНТА === */
+/* === СВЯЗАННЫЙ КЛИЕНТ В КАРТОЧКЕ ЗАДАЧИ === */
+.task-linked-client {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+    background: #f8fbff;
+    cursor: pointer;
+    transition: background .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.task-linked-client:hover {
+    border-color: #93c5fd;
+    background: #eff6ff;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, .08);
+}
+
+.task-linked-client:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+}
+
+.linked-client-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    border-radius: 9px;
+    background: #e7f1ff;
+    color: #2563eb;
+    font-size: 14px;
+}
+
+.linked-client-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.linked-client-caption {
+    color: #8492a6;
+    font-size: 10px;
+    line-height: 1.3;
+}
+
+.linked-client-name {
+    overflow: hidden;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.linked-client-phone {
+    color: #64748b;
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.linked-client-phone i {
+    margin-right: 4px;
+    font-size: 9px;
+}
+
 .card-accent {
 
     left: 0;
@@ -655,4 +775,3 @@ export default {
 }
 
 </style>
-

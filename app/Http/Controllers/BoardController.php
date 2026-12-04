@@ -90,27 +90,49 @@ class BoardController extends Controller
             return redirect('/board/' . $board->uuid);
         }
 
-        // Старые открытые доски без владельца: не назначаем владельца
-        // автоматически при обычном просмотре. Назначение происходит
-        // только при явном переходе к управлению доступом.
+        $boardId = $board->id;
+
+
         $board->load([
-            'columns' => function ($query) {
-                $query->withCount('tasks');
+            // Только колонки текущей доски
+            'columns' => function ($query) use ($boardId) {
+                $query
+                    ->where('board_id', $boardId)
+                    ->withCount([
+                        'tasks' => function ($taskQuery) use ($boardId) {
+                            $taskQuery->where('board_id', $boardId);
+                        }
+                    ])
+                    ->orderBy('position', 'desc');
             },
-            'columns.clients' => function ($query) {
-                $query->orderBy('position');
+
+            // Только клиенты текущей доски
+            'columns.clients' => function ($query) use ($boardId) {
+                $query
+                    ->where('board_id', $boardId)
+                    ->orderBy('position', 'desc');
             },
-            'columns.tasks' => function ($query) {
-                $query->withCount('comments')
-                    ->orderBy('position', 'asc');
+
+            // Только задачи текущей доски
+            'columns.tasks' => function ($query) use ($boardId) {
+                $query
+                    ->where('board_id', $boardId)
+                    ->withCount('comments')
+                    ->orderBy('position', 'desc');
             },
         ]);
 
+// Оставляем максимум 5 задач в каждой колонке
         $board->columns->each(function ($column) {
-            $column->setRelation('tasks', $column->tasks->take(5));
+            $column->setRelation(
+                'tasks',
+                $column->tasks->take(5)
+            );
         });
 
-        Inertia::share(['board_uuid' => $board->uuid]);
+        Inertia::share([
+            'board_uuid' => $board->uuid
+        ]);
 
         return Inertia::render('Board/MainBoard', [
             'board' => $board,

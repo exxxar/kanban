@@ -338,10 +338,36 @@ export default {
         },
         filteredClientTasks() {
             const q = this.clientSearch.trim().toLocaleLowerCase('ru')
+
             return this.clientTasks.filter(task => {
                 const c = task.client || {}
-                const haystack = [task.title, c.company_name, c.contact_person, c.phone, c.email, c.address, c.source, c.deal_comment].filter(Boolean).join(' ').toLocaleLowerCase('ru')
-                return (!q || haystack.includes(q)) && (this.clientColumnFilter === 'all' || String(task.column_id) === this.clientColumnFilter) && (this.clientSourceFilter === 'all' || c.source === this.clientSourceFilter)
+
+                const haystack = [
+                    task.title,
+                    c.company_name,
+                    c.contact_person,
+                    c.phone,
+                    c.email,
+                    c.address,
+                    c.source,
+                    c.deal_comment
+                ]
+                    .filter(Boolean)
+                    .join(' ')
+                    .toLocaleLowerCase('ru')
+
+                const stageId = c.column_id ?? c.column?.id ?? task.column_id ?? null
+
+                const matchesSearch = !q || haystack.includes(q)
+                const matchesStage =
+                    this.clientColumnFilter === 'all' ||
+                    String(stageId) === String(this.clientColumnFilter)
+
+                const matchesSource =
+                    this.clientSourceFilter === 'all' ||
+                    c.source === this.clientSourceFilter
+
+                return matchesSearch && matchesStage && matchesSource
             })
         },
     },
@@ -440,22 +466,39 @@ export default {
                 } while (page <= lastPage)
 
                 const byClient = new Map()
+
                 all.forEach(row => {
-                    const client = row?.client && typeof row.client === 'object' ? row.client : row
+                    const client = row?.client && typeof row.client === 'object'
+                        ? row.client
+                        : row
+
                     if (!client?.id) return
+
+                    const clientColumnId =
+                        client.column_id ??
+                        client.column?.id ??
+                        row.column_id ??
+                        row.column?.id ??
+                        null
+
                     const normalized = {
                         id: client.id,
                         kind: 'client',
                         type: 0,
                         title: client.company_name || client.contact_person || 'Новый клиент',
                         client,
-                        column_id: client.column_id ?? row.column_id ?? null,
-                        column_title: client.column?.title || row.column_title || this.columnTitle(client.column_id ?? row.column_id),
+                        column_id: clientColumnId,
+                        column_title: client.column?.title ||
+                            (clientColumnId !== null
+                                ? this.columnTitle(clientColumnId)
+                                : row.column_title || 'Без колонки'),
                         created_at: client.created_at,
                         updated_at: client.updated_at,
                     }
+
                     byClient.set(String(client.id), normalized)
                 })
+
                 this.clientDirectoryTasks = [...byClient.values()]
                 this.clientDirectoryLoaded = true
             } catch (error) {

@@ -196,7 +196,15 @@
                                                 <label class="form-label-custom">Телефон</label>
                                                 <div class="input-wrapper">
                                                     <i class="fa-solid fa-phone input-icon"></i>
-                                                    <input v-model="form.client.phone" type="text" class="custom-input" placeholder="+7 999 000-00-00">
+                                                    <input
+                                                        v-model="form.client.phone"
+                                                        type="tel"
+                                                        inputmode="tel"
+                                                        autocomplete="tel"
+                                                        class="custom-input"
+                                                        placeholder="+7 (999) 999-99-99"
+                                                        @input="formatPhone"
+                                                    >
                                                 </div>
                                             </div>
 
@@ -676,6 +684,15 @@
 
                 <!-- FOOTER -->
                 <div class="modal-footer-custom">
+                    <button
+                        v-if="isEdit && client"
+                        type="button"
+                        class="btn-footer btn-delete-client"
+                        @click="showDeleteConfirm = true"
+                    >
+                        <i class="fa-solid fa-trash-can me-2"></i>
+                        Удалить клиента
+                    </button>
                     <button class="btn-footer btn-cancel" @click="close">
                         <i class="fa-solid fa-xmark me-2"></i>
                         Отмена
@@ -690,6 +707,51 @@
                             <i :class="isEdit ? 'fa-solid fa-check' : 'fa-solid fa-plus'"></i>
                             <span class="ms-2">{{ isEdit ? 'Сохранить изменения' : 'Создать клиента' }}</span>
                         </template>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+
+    </Transition>
+
+    <Transition name="modal-fade">
+        <div
+            v-if="showDeleteConfirm"
+            class="delete-confirm-overlay"
+            @click.self="showDeleteConfirm = false"
+        >
+            <div class="delete-confirm-modal">
+                <div class="delete-confirm-icon">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </div>
+
+                <h4>Удалить клиента?</h4>
+
+                <p>
+                    Клиент
+                    <strong>
+                        {{ client?.company_name || client?.contact_person || 'Без названия' }}
+                    </strong>
+                    будет удалён. Это действие нельзя отменить.
+                </p>
+
+                <div class="delete-confirm-actions">
+                    <button
+                        type="button"
+                        class="btn-confirm-cancel"
+                        @click="showDeleteConfirm = false"
+                    >
+                        Отмена
+                    </button>
+
+                    <button
+                        type="button"
+                        class="btn-confirm-delete"
+                        @click="confirmDeleteClient"
+                    >
+                        <i class="fa-solid fa-trash-can me-2"></i>
+                        Да, удалить
                     </button>
                 </div>
             </div>
@@ -728,6 +790,7 @@ export default {
 
     data() {
         return {
+            showDeleteConfirm: false,
             isVisible: false,
             loading: false,
             clientTasksCount: 0, // <-- ДОБАВИТЬ
@@ -848,6 +911,19 @@ export default {
     },
 
     methods: {
+        confirmDeleteClient() {
+            if (!this.task?.id) {
+                alert('Не удалось определить задачу клиента');
+                return;
+            }
+
+            this.$emit('delete-client', {
+                taskId: this.task.id,
+                client: this.client
+            });
+
+            this.showDeleteConfirm = false;
+        },
         handleCreateTaskForClient(clientId) {
             this.close() // Закрываем модалку клиента
             // Здесь вызовите ваш метод открытия модалки задачи, передав clientId
@@ -937,6 +1013,46 @@ export default {
             }
         },
 
+        // Маска телефона: +7 (###) ###-##-##
+        formatPhoneValue(value) {
+            let digits = String(value || '').replace(/\D/g, '')
+
+            // Убираем код страны, если пользователь ввёл его самостоятельно.
+            if (digits.length === 11 && (digits.startsWith('7') || digits.startsWith('8'))) {
+                digits = digits.slice(1)
+            }
+
+            digits = digits.slice(0, 10)
+
+            if (!digits.length) return ''
+
+            let result = '+7 (' + digits.slice(0, 3)
+
+            if (digits.length >= 3) {
+                result += ')'
+            }
+
+            if (digits.length > 3) {
+                result += ' ' + digits.slice(3, 6)
+            }
+
+            if (digits.length > 6) {
+                result += '-' + digits.slice(6, 8)
+            }
+
+            if (digits.length > 8) {
+                result += '-' + digits.slice(8, 10)
+            }
+
+            return result
+        },
+
+        formatPhone(event) {
+            const formatted = this.formatPhoneValue(event.target.value)
+            this.form.client.phone = formatted
+            event.target.value = formatted
+        },
+
         // === ЗАПОЛНЕНИЕ ФОРМЫ ===
         fillFormFromClient(client) {
             this.form.column_id = this.task?.column_id || this.prefilledColumnId || this.columns[0]?.id || null
@@ -955,7 +1071,7 @@ export default {
             this.form.client = {
                 company_name: client.company_name || '',
                 contact_person: client.contact_person || '',
-                phone: client.phone || '',
+                phone: this.formatPhoneValue(client.phone || ''),
                 source: client.source || '',
                 address: client.address || '',
                 placement_type: client.placement_type || '',
@@ -2083,5 +2199,88 @@ export default {
         width: 100%;
         justify-content: center;
     }
+}
+
+.btn-delete-client {
+    background: #fff1f2;
+    color: #dc3545;
+    border: 1px solid #fecdd3;
+    margin-right: auto;
+}
+
+.btn-delete-client:hover {
+    background: #dc3545;
+    color: white;
+}
+
+.delete-confirm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10050;
+    background: rgba(15, 23, 42, .65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.delete-confirm-modal {
+    width: 100%;
+    max-width: 420px;
+    background: white;
+    border-radius: 18px;
+    padding: 28px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,.25);
+}
+
+.delete-confirm-icon {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: #fff1f2;
+    color: #dc3545;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 25px;
+    margin: 0 auto 18px;
+}
+
+.delete-confirm-modal h4 {
+    font-weight: 700;
+    margin-bottom: 12px;
+}
+
+.delete-confirm-modal p {
+    color: #64748b;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.delete-confirm-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 24px;
+}
+
+.btn-confirm-cancel,
+.btn-confirm-delete {
+    flex: 1;
+    border: 0;
+    border-radius: 10px;
+    padding: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-confirm-cancel {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+.btn-confirm-delete {
+    background: #dc3545;
+    color: white;
 }
 </style>
