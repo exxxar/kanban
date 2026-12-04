@@ -327,10 +327,57 @@ class KanbanController extends Controller
         });
     }
 
+    /**
+     * Удаление обычной задачи.
+     *
+     * Если это старая карточка клиента (type = 2), удаляем также
+     * связанную запись клиента. Обычные задачи (type = 1 и другие)
+     * не удаляют клиента, даже если у них заполнен client_id.
+     */
     public function deleteTask(Task $task)
     {
-        $task->delete();
-        return response()->json(['status' => 'ok']);
+        return DB::transaction(function () use ($task) {
+            $client = ((int) $task->type === 2)
+                ? $task->client
+                : null;
+
+            $task->delete();
+
+            if ($client) {
+                // Не оставляем у других задач ссылку на удаляемого клиента.
+                Task::where('client_id', $client->id)
+                    ->update(['client_id' => null]);
+
+                $client->delete();
+            }
+
+            return response()->json(['status' => 'ok']);
+        });
+    }
+
+    /**
+     * Удаление самостоятельной карточки клиента с доски.
+     * Связанные задачи сохраняются, но отвязываются от клиента.
+     */
+    public function deleteClient(Request $request, $uuid, $clientId)
+    {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        return DB::transaction(function () use ($board, $clientId) {
+            $client = Client::where('board_id', $board->id)
+                ->whereKey($clientId)
+                ->firstOrFail();
+
+            Task::where('client_id', $client->id)
+                ->update(['client_id' => null]);
+
+            $client->delete();
+
+            return response()->json([
+                'status' => 'ok',
+                'deleted_client_id' => (int) $client->id,
+            ]);
+        });
     }
 
     public function moveTask(Request $request)

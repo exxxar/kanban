@@ -103,6 +103,11 @@ Route::prefix('boards')
         Route::post('{uuid}/clients/{clientId}/payments', [ClientFinanceController::class, 'storePayment']);
         Route::post('{uuid}/clients/{clientId}/invoices', [ClientFinanceController::class, 'storeInvoice']);
 
+        Route::delete(
+            '/{uuid}/clients/{clientId}',
+            [KanbanController::class, 'deleteClient']
+        );
+
 
         // Источники лидов
         Route::get('{uuid}/lead-sources', [BoardController::class, 'getLeadSources']);

@@ -73,6 +73,16 @@ class Client extends Model
 
     protected static function booted()
     {
+
+        static::creating(function (Client $client) {
+            if (!$client->column_id && $client->board_id) {
+                $client->column_id = Column::where('board_id', $client->board_id)
+                    ->orderBy('position', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->value('id');
+            }
+        });
+
         // При создании
         static::created(function ($client) {
             $client->logActivity(
