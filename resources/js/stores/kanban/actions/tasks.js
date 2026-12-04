@@ -70,8 +70,7 @@ export default {
         })
     },
 
-    // Удаляет запись клиента. Обычные задачи с client_id остаются,
-    // на сервере их связь с клиентом очищается.
+
     async deleteClient(clientId, legacyTaskId = null) {
         const boardUuid = this.board?.uuid
         if (!boardUuid) {

@@ -95,6 +95,7 @@
             @open-task="handleOpenExistingTask"
             @created="onClientCreated"
             @updated="onClientUpdated"
+            @delete-client="onDeleteClient"
             @reminders-updated="loadReminderAlerts"
         />
 
@@ -298,7 +299,7 @@ export default {
         },
         totalTasksCount() {
             return this.store.columns.reduce((sum, col) => sum + (col.tasks?.length || 0)
-                +(col.clients?.length || 0)
+                    + (col.clients?.length || 0)
                 , 0)
         },
         activeViewLabel() {
@@ -426,7 +427,7 @@ export default {
 
             this.closeClientModal()
 
-            this.editingTask = { ...task }
+            this.editingTask = {...task}
             this.currentColumnId = task.column_id
                 ?? task.column?.id
                 ?? null
@@ -611,7 +612,14 @@ export default {
                 this.showToast('Клиент создан, но не удалось обновить доску')
             }
         },
-
+        onDeleteClient(payload) {
+            const clientId = payload.clientId || null
+            this.store.deleteClient(clientId, null)
+            this.showToast('Клиент удален')
+            this.store.loadBoard(this.initialBoard.uuid)
+            this.loadClientDirectory()
+            this.closeClientModal()
+        },
         onClientUpdated(payload) {
             const client = payload?.client || payload?.data?.client || payload
             if (!client?.id) return
@@ -663,7 +671,6 @@ export default {
 
             this.showTaskModal = true
         },
-
 
 
         async saveTask(task) {
@@ -2105,7 +2112,7 @@ export default {
     background: #fff;
     color: #6b63d9;
     cursor: pointer;
-    display:flex;
+    display: flex;
     justify-content: center;
 }
 

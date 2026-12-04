@@ -912,14 +912,14 @@ export default {
 
     methods: {
         confirmDeleteClient() {
-            if (!this.task?.id) {
-                alert('Не удалось определить задачу клиента');
+
+            if (!this.client?.id) {
+                alert('Не удалось определить клиента');
                 return;
             }
 
             this.$emit('delete-client', {
-                taskId: this.task.id,
-                client: this.client
+                clientId: this.client.id,
             });
 
             this.showDeleteConfirm = false;

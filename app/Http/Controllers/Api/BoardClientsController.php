@@ -21,7 +21,7 @@ class BoardClientsController extends Controller
     public function index(Request $request, string $uuid)
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
-        $perPage = min(max((int) $request->query('per_page', 200), 1), 500);
+        $perPage = min(max((int)$request->query('per_page', 200), 1), 500);
 
         $clients = Client::query()
             ->where('board_id', $board->id)
@@ -58,7 +58,6 @@ class BoardClientsController extends Controller
         $board = Board::where('uuid', $uuid)->firstOrFail();
 
         $validated = $request->validate($this->clientRules());
-
 
 
         return DB::transaction(function () use ($validated, $board) {
@@ -111,7 +110,6 @@ class BoardClientsController extends Controller
             ->findOrFail($clientId);
 
 
-
         $validated = $request->validate($this->clientRules());
         // Отдельно обновляем этап и позицию.
         if (array_key_exists('column_id', $validated)) {
@@ -145,37 +143,38 @@ class BoardClientsController extends Controller
      *
      * DELETE /api/boards/{uuid}/clients/{clientId}
      */
-    public function destroy(string $uuid, int $taskId)
+    public function destroy(string $uuid, int $clientId)
     {
 
+        $isClient = true;
         $board = Board::where('uuid', $uuid)->firstOrFail();
 
+        $client = Client::query()
+            ->where('board_id', $board->id)
+            ->find($clientId);
 
-        // Должно быть: сначала ищем задачу
-        $task = Task::where('board_id', $board->id)
-            ->with('client')
-            ->findOrFail($taskId);
-
-        $client = $task->client;
-
-        DB::transaction(function () use ($client) {
-            Task::where('board_id', $client->board_id)
-                ->where('client_id', $client->id)
-                ->whereIn('type', [0, 2])
+        if (!is_null($client))
+            DB::transaction(function () use ($client) {
+                Task::where('board_id', $client->board_id)
+                    ->where('client_id', $client->id)
+                    ->update(['client_id' => null]);
+                $client->delete();
+            });
+        else
+        {
+            $isClient = false;
+            Task::query()
+                ->where('board_id', $board->id)
+                ->where('id', $clientId)
                 ->delete();
+        }
 
-            // Не удаляем обычные задачи, только снимаем привязку к клиенту.
-            Task::where('board_id', $client->board_id)
-                ->where('client_id', $client->id)
-                ->update(['client_id' => null]);
 
-            $client->delete();
-        });
 
         return response()->json([
             'success' => true,
-            'message' => 'Клиент удалён',
-            'client_id' => $client->id,
+            'message' => $isClient? 'Клиент удалён':'Карточка задачи удалена',
+            'id' => $clientId,
         ]);
     }
 
