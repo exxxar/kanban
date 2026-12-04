@@ -47,8 +47,11 @@
           </div>
         </article>
         <article class="stats-card stages-card">
-          <div class="stats-card-title"><h4>Сделки по этапам воронки</h4><span>{{ stats.stages.length }} этапов</span></div>
-          <div v-if="stats.stages.length" class="stage-list">
+            <div class="stats-card-title">
+                <h4>Сделки по этапам воронки</h4>
+                <span>{{ stats.stages?.length || 0 }} этапов</span>
+            </div>
+            <div v-if="stats.stages?.length" class="stage-list">
             <div v-for="stage in stats.stages" :key="stage.title" class="stage-row"><span class="stage-name">{{ stage.title }}</span><div class="stage-track"><span :style="{ width: percent(stage.count) + '%' }"></span></div><b>{{ stage.count }}</b><small>{{ money(stage.placement_total) }}</small></div>
           </div>
           <p v-else class="stats-empty">Пока нет клиентских сделок</p>
@@ -67,16 +70,70 @@ export default {
   data() { return { stats: null, loading: false, error: '' } },
   mounted() { this.load() },
   methods: {
-    async load() {
-      this.loading = true; this.error = ''
-      try {
-        const { data } = await axios.get(`/api/boards/${this.boardUuid}/financial-stats`)
-        this.stats = data.stats || data
-      } catch (e) {
-        this.error = e.response?.data?.message || 'Не удалось загрузить финансовую статистику.'
-      } finally { this.loading = false }
-    },
-    number(value) { return new Intl.NumberFormat('ru-RU').format(Number(value || 0)) },
+
+      async load() {
+          this.loading = true
+          this.error = ''
+
+          try {
+              const { data } = await axios.get(
+                  `/api/boards/${this.boardUuid}/financial-stats`
+              )
+
+              const raw = data.summary || data.stats || data
+
+              this.stats = {
+                  clients_count: Number(raw.clients_count || 0),
+                  placement_total: Number(raw.placement_total || 0),
+                  client_payment_total: Number(raw.client_payment_total || 0),
+                  company_payment_total: Number(raw.company_payment_total || 0),
+                  actual_client_paid: Number(raw.actual_client_paid || 0),
+                  actual_company_paid: Number(raw.actual_company_paid || 0),
+                  actual_paid_total: Number(raw.actual_paid_total || 0),
+                  outstanding_total: Number(raw.outstanding_total || 0),
+
+                  payment_statuses: Array.isArray(raw.payment_statuses)
+                      ? raw.payment_statuses
+                      : [],
+
+                  client_types: Array.isArray(raw.client_types)
+                      ? raw.client_types
+                      : [],
+
+                  contracts_signed: Number(raw.contracts_signed || 0),
+                  contracts_sent: Number(raw.contracts_sent || 0),
+                  acts_signed: Number(raw.acts_signed || 0),
+                  acts_sent: Number(raw.acts_sent || 0),
+
+                  stages: Array.isArray(raw.stages)
+                      ? raw.stages
+                      : []
+              }
+
+              this.stats.payment_statuses = Array.isArray(this.stats.payment_statuses)
+                  ? this.stats.payment_statuses
+                  : []
+
+              this.stats.client_types = Array.isArray(this.stats.client_types)
+                  ? this.stats.client_types
+                  : []
+
+              this.stats.stages = Array.isArray(this.stats.stages)
+                  ? this.stats.stages
+                  : []
+
+          } catch (e) {
+              console.error('Ошибка загрузки финансовой статистики:', e)
+
+              this.error = e.response?.data?.message
+                  || 'Не удалось загрузить финансовую статистику.'
+
+          } finally {
+              this.loading = false
+          }
+      },
+
+      number(value) { return new Intl.NumberFormat('ru-RU').format(Number(value || 0)) },
     money(value) { return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(Number(value || 0)) },
     percent(value) { return this.stats?.clients_count ? Math.min(100, Number(value || 0) / Number(this.stats.clients_count) * 100) : 0 }
   }
