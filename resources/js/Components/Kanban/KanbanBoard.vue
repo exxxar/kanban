@@ -545,22 +545,15 @@ export default {
         columnTitle(id) {
             return this.store.columns.find(c => String(c.id) === String(id))?.title || 'Без колонки'
         },
-        onTaskCreated(payload) {
-            const task = this.normalizeTaskResponse(payload);
-            if (!task?.id) {
-                this.store.fetchBoard?.(this.initialBoard.uuid);
-                return
+        async onTaskCreated(payload) {
+            try {
+                await this.store.loadBoard(this.initialBoard.uuid)
+
+                this.showToast('Задача создана')
+            } catch (error) {
+                console.error('Ошибка обновления доски после создания задачи:', error)
+                this.showToast('Задача создана, но не удалось обновить доску')
             }
-            const col = this.store.columns.find(c => String(c.id) === String(task.column_id));
-            if (col) {
-                if (!col.tasks) col.tasks = [];
-                const i = col.tasks.findIndex(t => String(t.id) === String(task.id));
-                if (i >= 0) col.tasks.splice(i, 1, task); else {
-                    col.tasks.unshift(task);
-                    col.tasks_count = (col.tasks_count || 0) + 1
-                }
-            }
-            this.showToast('Задача создана')
         },
 
         // === КЛИЕНТЫ ===
@@ -603,24 +596,20 @@ export default {
         },
 
         // Клиент создаётся отдельной записью clients, не задачей tasks.
-        onClientCreated(payload) {
-            const client = payload?.client || payload?.data?.client || payload
-            if (!client?.id) {
-                this.showToast('Клиент создан, но ответ API не содержит его ID')
-                return
+        async onClientCreated(payload) {
+            try {
+                // Сервер создаёт клиента и связанную задачу.
+                // Перезагружаем обе сущности одним запросом.
+                await this.store.loadBoard(this.initialBoard.uuid)
+
+                // Обновляем отдельный каталог клиентов.
+                await this.loadClientDirectory()
+
+                this.showToast('Клиент и задача созданы')
+            } catch (error) {
+                console.error('Ошибка обновления доски после создания клиента:', error)
+                this.showToast('Клиент создан, но не удалось обновить доску')
             }
-            const columnId = client.column_id ?? this.clientPrefilledColumnId ?? this.defaultClientColumnId
-            const column = this.store.columns.find(c => String(c.id) === String(columnId))
-            if (column) {
-                if (!column.clients) column.clients = []
-                const index = column.clients.findIndex(c => String(c.id) === String(client.id))
-                if (index >= 0) column.clients.splice(index, 1, client)
-                else column.clients.unshift(client)
-            } else {
-                this.store.loadBoard?.(this.initialBoard.uuid)
-            }
-            this.upsertClientDirectoryTask(client)
-            this.showToast('Клиент создан')
         },
 
         onClientUpdated(payload) {
@@ -678,12 +667,31 @@ export default {
 
 
         async saveTask(task) {
-            if (task.id) {
-                await this.updateTask(task)
-            } else {
-                await this.createTask(this.store.board.uuid, task)
+            try {
+                const uuid = this.initialBoard.uuid
+
+                if (task.id) {
+                    await this.store.updateTask(task)
+                } else {
+                    await this.store.createTask(uuid, task)
+                }
+
+                await this.store.loadBoard(uuid)
+
+                this.closeTaskModal()
+
+                if (!task.id) {
+                    this.showToast('Задача создана')
+                } else {
+                    this.showToast('Задача обновлена')
+                }
+
+            } catch (error) {
+                console.error('Ошибка сохранения задачи:', error)
+                this.showToast(
+                    error.response?.data?.message || 'Не удалось сохранить задачу'
+                )
             }
-            this.closeTaskModal()
         },
 
         // === НАЗВАНИЕ ДОСКИ ===

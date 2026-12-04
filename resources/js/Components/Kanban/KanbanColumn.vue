@@ -1,3 +1,4 @@
+
 <template>
     <div
         :data-column-id="column.id"
@@ -48,6 +49,38 @@
                 @delete-column="showDeleteModal = true"
             />
         </div>
+
+        <!-- Инструкция для менеджера по работе с колонкой -->
+        <section
+            v-if="column.description"
+            class="column-description"
+            @click.stop
+            @dragstart.stop
+        >
+            <button
+                type="button"
+                class="column-description-toggle"
+                :aria-expanded="isDescriptionOpen"
+                @click="isDescriptionOpen = !isDescriptionOpen"
+            >
+                <span class="column-description-heading">
+                    <i class="fa-regular fa-circle-question"></i>
+                    Инструкция менеджеру
+                </span>
+                <i
+                    :class="[
+                        'fa-solid',
+                        isDescriptionOpen ? 'fa-chevron-up' : 'fa-chevron-down'
+                    ]"
+                ></i>
+            </button>
+
+            <Transition name="description-collapse">
+                <div v-if="isDescriptionOpen" class="column-description-content">
+                    {{ column.description }}
+                </div>
+            </Transition>
+        </section>
 
         <!-- === КНОПКА ДОБАВЛЕНИЯ (СВЕРХУ) === -->
         <div class="add-section">
@@ -113,7 +146,11 @@
                     </button>
                 </div>
                 <div class="edit-modal-body">
+                    <label class="edit-modal-label" for="column-title-input">
+                        Название колонки
+                    </label>
                     <input
+                        id="column-title-input"
                         v-model="editTitle"
                         class="edit-modal-input"
                         @keyup.enter="saveTitle"
@@ -122,11 +159,38 @@
                         placeholder="Введите название колонки..."
                         ref="editInput"
                     >
+
+                    <label class="edit-modal-label description-label" for="column-description-input">
+                        Инструкция для менеджера
+                    </label>
+                    <textarea
+                        id="column-description-input"
+                        v-model="editDescription"
+                        class="edit-modal-input edit-modal-textarea"
+                        placeholder="Опишите, что менеджер должен делать с карточками на этом этапе..."
+                        rows="5"
+                        @keyup.esc="closeEditModal"
+                    ></textarea>
+                    <p class="edit-modal-hint">
+                        Текст будет отображаться в сворачиваемом блоке сверху колонки.
+                    </p>
                 </div>
                 <div class="edit-modal-footer">
-                    <button class="btn-modal-cancel" @click="closeEditModal">Отмена</button>
-                    <button class="btn-modal-save" @click="saveTitle">
-                        <i class="fa-solid fa-check me-1"></i> Сохранить
+                    <button
+                        class="btn-modal-cancel"
+                        @click="closeEditModal"
+                        :disabled="isSavingColumn"
+                    >
+                        Отмена
+                    </button>
+                    <button
+                        class="btn-modal-save"
+                        @click="saveTitle"
+                        :disabled="isSavingColumn || !editTitle.trim()"
+                        :aria-busy="isSavingColumn"
+                    >
+                        <i :class="['fa-solid', 'me-1', isSavingColumn ? 'fa-spinner fa-spin' : 'fa-check']"></i>
+                        {{ isSavingColumn ? 'Сохранение...' : 'Сохранить' }}
                     </button>
                 </div>
             </div>
@@ -185,6 +249,9 @@ export default {
             showEditModal: false,
             showAddMenu: false,
             editTitle: '',
+            editDescription: '',
+            isSavingColumn: false,
+            isDescriptionOpen: false,
             isDragOver: false,
             showChatModal: false,
             chatTask: null,
@@ -219,6 +286,7 @@ export default {
         // === РЕДАКТИРОВАНИЕ ===
         openEditModal() {
             this.editTitle = this.column.title
+            this.editDescription = this.column.description || ''
             this.showEditModal = true
             this.$nextTick(() => {
                 this.$refs.editInput?.focus()
@@ -226,13 +294,32 @@ export default {
             })
         },
         closeEditModal() {
+            // Не закрываем окно, пока сервер сохраняет изменения.
+            if (this.isSavingColumn) return
+
             this.showEditModal = false
             this.editTitle = ''
+            this.editDescription = ''
         },
         async saveTitle() {
-            if (!this.editTitle.trim()) return
-            await this.store.renameColumn(this.column.id, this.editTitle)
-            this.closeEditModal()
+            if (this.isSavingColumn || !this.editTitle.trim()) return
+
+            this.isSavingColumn = true
+
+            try {
+                await this.store.updateColumn(this.column.id, {
+                    title: this.editTitle.trim(),
+                    description: this.editDescription.trim()
+                })
+                this.showEditModal = false
+                this.editTitle = ''
+                this.editDescription = ''
+            } catch (error) {
+                console.error('Ошибка сохранения колонки:', error)
+                alert(error.response?.data?.message || 'Не удалось сохранить настройки колонки')
+            } finally {
+                this.isSavingColumn = false
+            }
         },
         editTask(task) {
             this.$emit('add-task', this.column.id, task)
@@ -530,6 +617,64 @@ export default {
 
 .total-count { color: #6c757d; font-weight: 500; }
 
+/* === ИНСТРУКЦИЯ МЕНЕДЖЕРУ === */
+.column-description {
+    margin: 0 0 12px;
+    border: 1px solid #dbe5f1;
+    border-radius: 10px;
+    background: #eef5ff;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.column-description-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    border: 0;
+    background: transparent;
+    color: #315b91;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+}
+
+.column-description-toggle:hover {
+    background: rgba(13, 110, 253, 0.06);
+}
+
+.column-description-heading {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.column-description-content {
+    padding: 0 11px 11px;
+    color: #42556d;
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.description-collapse-enter-active,
+.description-collapse-leave-active {
+    transition: opacity 0.18s ease, max-height 0.18s ease;
+    max-height: 240px;
+    overflow: hidden;
+}
+
+.description-collapse-enter-from,
+.description-collapse-leave-to {
+    opacity: 0;
+    max-height: 0;
+}
+
 /* === СЕКЦИЯ ДОБАВЛЕНИЯ (СВЕРХУ) === */
 .add-section {
     margin-bottom: 12px;
@@ -717,5 +862,44 @@ export default {
 .btn-modal-save {
     background: linear-gradient(135deg, #0d6efd 0%, #0b5ed7 100%);
     color: white;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.btn-modal-save:disabled,
+.btn-modal-cancel:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.btn-modal-save:disabled {
+    box-shadow: none;
+}
+
+.edit-modal-label {
+    display: block;
+    margin: 0 0 7px;
+    color: #495057;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.description-label {
+    margin-top: 18px;
+}
+
+.edit-modal-textarea {
+    display: block;
+    min-height: 110px;
+    resize: vertical;
+    font-family: inherit;
+    line-height: 1.5;
+}
+
+.edit-modal-hint {
+    margin: 7px 0 0;
+    color: #8a939d;
+    font-size: 11px;
+    line-height: 1.4;
 }
 </style>

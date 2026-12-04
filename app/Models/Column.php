@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Column extends Model
 {
-    protected $fillable = ['title', 'position', 'thread','can_remove', 'board_id', 'config'];
+    protected $fillable = ['title', 'description','position', 'thread','can_remove', 'board_id', 'config'];
 
     protected $casts = [
         "can_remove"=>"boolean",

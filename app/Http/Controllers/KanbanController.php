@@ -16,61 +16,18 @@ use App\Mail\TaskCreatedMail;
 
 class KanbanController extends Controller
 {
+    use BoardDataTrait;
+    /**
+     * Повторная загрузка доски после добавления или изменения данных.
+     */
     public function getBoard($uuid)
     {
+        $board = Board::where('uuid', $uuid)->firstOrFail();
 
-        // Загружаем доску и колонки в правильном порядке
-        $board = Board::where('uuid', $uuid)
-            ->with([
-                'columns' => function ($q) {
-                    $q->orderBy('position', 'asc');
-                }
-            ])
-            ->firstOrFail();
-
-
-        // Первая колонка доски
-        $firstColumn = $board->columns->first();
-
-        // Если есть хотя бы одна колонка —
-        // переносим в неё клиентов без column_id
-        if ($firstColumn) {
-            Client::where('board_id', $board->id)
-                ->whereNull('column_id')
-                ->update([
-                    'column_id' => $firstColumn->id
-                ]);
-        }
-
-        // Повторно загружаем данные доски
-        $board->load([
-            'columns' => function ($q) {
-                $q->withCount('tasks')
-                    ->orderBy('position', 'asc');
-            },
-
-            'columns.clients' => function ($q) {
-                $q->withCount('tasks')
-                    ->orderBy('position', 'asc');
-            },
-
-            'columns.tasks' => function ($q) {
-                $q->withCount('comments')
-                    ->orderBy('position', 'asc');
-            }
-        ]);
-
-        // Ограничиваем количество загружаемых задач,
-        // но не затрагиваем счётчик tasks_count
-        $board->columns->each(function ($column) {
-            $column->setRelation(
-                'tasks',
-                $column->tasks->take(5)
-            );
-        });
-
-        return $board;
+        return $this->loadBoardData($board);
     }
+
+
 
     public function duplicate(Task $task)
     {
@@ -121,6 +78,7 @@ class KanbanController extends Controller
 
         return $board->columns()->create([
             'title' => $request->title,
+            'description' => $request->description,
             'position' => $board->columns()->count(),
             'thread' => $board->columns()->count(),
             'can_remove' => true
@@ -130,9 +88,17 @@ class KanbanController extends Controller
 
     public function updateColumn(Request $request, Column $column)
     {
-        $column->update($request->only('title', 'position'));
-        return $column;
+        $validated = $request->validate([
+            'title' => ['sometimes', 'required', 'string', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:10000'],
+            'position' => ['sometimes', 'integer', 'min:0'],
+        ]);
+
+        $column->update($validated);
+
+        return $column->fresh();
     }
+
 
     public function deleteColumn(Column $column)
     {
@@ -339,21 +305,35 @@ class KanbanController extends Controller
     public function deleteTask(Task $task)
     {
         return DB::transaction(function () use ($task) {
-            $client = ((int) $task->type === 2)
-                ? $task->client
-                : null;
 
-            $task->delete();
+            $task = Task::whereKey($task->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            if ($client) {
-                // Не оставляем у других задач ссылку на удаляемого клиента.
-                Task::where('client_id', $client->id)
-                    ->update(['client_id' => null]);
+            // Если удаляемая задача относится к клиенту (type = 2)
+            if ((int) $task->type === 2 && $task->client_id) {
 
-                $client->delete();
+                $client = Client::whereKey($task->client_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($client) {
+                    // Отсоединяем клиента от всех связанных задач
+                    Task::where('client_id', $client->id)
+                        ->update(['client_id' => null]);
+
+                    // Удаляем карточку клиента
+                    $client->delete();
+                }
             }
 
-            return response()->json(['status' => 'ok']);
+            // Удаляем саму карточку задачи
+            $task->delete();
+
+            return response()->json([
+                'status' => 'ok',
+                'message' => 'Карточка и связанный клиент удалены',
+            ]);
         });
     }
 

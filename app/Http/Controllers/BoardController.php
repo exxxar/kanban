@@ -16,11 +16,14 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class BoardController extends Controller
 {
+    use BoardDataTrait;
+
     public function getBoard($uuid)
     {
         $board = Board::where('uuid', $uuid)
             ->with(['columns.clients', 'columns.tasks' => function ($query) {
-                $query->orderBy('position');
+                $query ->orderBy('position', 'asc')
+                    ->orderBy('id', 'desc');
             }])
             ->firstOrFail();
 
@@ -47,11 +50,13 @@ class BoardController extends Controller
         return response()->json(['sources' => $sources]);
     }
 
+
+
     public function show(Request $request, $uuid)
     {
         $board = Board::where('uuid', $uuid)->first();
 
-        // Если доски ещё нет, создаём её и сразу назначаем владельца.
+        // Если доски ещё нет — создаём её.
         if (!$board) {
             $board = Board::create([
                 'uuid' => $uuid ?: (string) Str::uuid(),
@@ -90,48 +95,11 @@ class BoardController extends Controller
             return redirect('/board/' . $board->uuid);
         }
 
-        $boardId = $board->id;
-
-
-        $board->load([
-            // Только колонки текущей доски
-            'columns' => function ($query) use ($boardId) {
-                $query
-                    ->where('board_id', $boardId)
-                    ->withCount([
-                        'tasks' => function ($taskQuery) use ($boardId) {
-                            $taskQuery->where('board_id', $boardId);
-                        }
-                    ])
-                    ->orderBy('position', 'desc');
-            },
-
-            // Только клиенты текущей доски
-            'columns.clients' => function ($query) use ($boardId) {
-                $query
-                    ->where('board_id', $boardId)
-                    ->orderBy('position', 'desc');
-            },
-
-            // Только задачи текущей доски
-            'columns.tasks' => function ($query) use ($boardId) {
-                $query
-                    ->where('board_id', $boardId)
-                    ->withCount('comments')
-                    ->orderBy('position', 'desc');
-            },
-        ]);
-
-// Оставляем максимум 5 задач в каждой колонке
-        $board->columns->each(function ($column) {
-            $column->setRelation(
-                'tasks',
-                $column->tasks->take(5)
-            );
-        });
+        // Единая загрузка доски.
+        $board = $this->loadBoardData($board);
 
         Inertia::share([
-            'board_uuid' => $board->uuid
+            'board_uuid' => $board->uuid,
         ]);
 
         return Inertia::render('Board/MainBoard', [

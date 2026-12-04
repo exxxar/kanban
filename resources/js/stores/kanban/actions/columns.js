@@ -11,14 +11,21 @@ export default {
     async updateColumn(columnId, payload) {
         const { data } = await apiRequest('put', `/api/columns/${columnId}`, payload)
         const idx = this.columns.findIndex(c => c.id === columnId)
-        if (idx !== -1) this.columns[idx] = data
+
+        // Сохраняем локальные задачи, если API вернул только данные колонки.
+        if (idx !== -1) {
+            this.columns[idx] = {
+                ...this.columns[idx],
+                ...data,
+                tasks: data.tasks ?? this.columns[idx].tasks ?? []
+            }
+        }
+
+        return data
     },
 
     async renameColumn(columnId, newTitle) {
-        const { data } = await apiRequest('put', `/api/columns/${columnId}`, { title: newTitle })
-        const idx = this.columns.findIndex(c => c.id === columnId)
-        if (idx !== -1) this.columns[idx].title = data.title
-        return data
+        return this.updateColumn(columnId, { title: newTitle })
     },
 
     async deleteColumn(columnId) {
@@ -30,7 +37,6 @@ export default {
         if (draggedColumnId === targetColumnId) return
 
         const oldOrder = this.board.columns.map(c => c.id)
-
         const draggedIndex = this.board.columns.findIndex(c => c.id === draggedColumnId)
         const targetIndex = this.board.columns.findIndex(c => c.id === targetColumnId)
 
@@ -45,12 +51,11 @@ export default {
         })
 
         this.board.columns = newColumns
-
         const order = newColumns.map(c => c.id)
 
         try {
             await axios.put(`/api/boards/${this.board.uuid}/columns/reorder`, {
-                order: order,
+                order,
                 board_uuid: this.board.uuid
             })
         } catch (error) {
@@ -85,8 +90,8 @@ export default {
 
             const col = this.columns.find(c => c.id === columnId)
             if (col) col.notifications = settings
-        } catch (e) {
-            console.error('Ошибка обновления уведомлений', e)
+        } catch (error) {
+            console.error('Ошибка обновления уведомлений', error)
         }
     }
 }

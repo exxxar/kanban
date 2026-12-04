@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\Task;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class BoardClientsController extends Controller
 {
@@ -49,7 +50,7 @@ class BoardClientsController extends Controller
     }
 
     /**
-     * Создать клиента без создания задачи.
+     * Создать клиента вместе с задачей.
      * POST /api/boards/{uuid}/clients
      */
     public function store(Request $request, string $uuid)
@@ -58,15 +59,43 @@ class BoardClientsController extends Controller
 
         $validated = $request->validate($this->clientRules());
 
-        $client = new Client($validated);
-        $client->board_id = $board->id;
-        $client->save();
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Клиент создан',
-            'client' => $client->fresh()->loadCount('tasks'),
-        ], 201);
+
+        return DB::transaction(function () use ($validated, $board) {
+
+            // Создаём клиента
+            $client = new Client($validated);
+            $client->board_id = $board->id;
+            $client->save();
+
+
+            // Определяем колонку задачи
+            $taskColumnId = $client->column_id;
+
+            // Создаём связанную задачу
+            $task = Task::create([
+                'board_id' => $board->id,
+                'column_id' => $taskColumnId,
+                'client_id' => $client->id,
+                'title' => $client->company_name ?: 'Новый клиент',
+                'description' => $client->deal_comment,
+                'type' => 2,
+                'priority' => 'medium',
+                'position' => 0,
+                'labels' => [],
+                'attachments' => [],
+                'subtasks' => [],
+                'custom_data' => [],
+                'data' => [],
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Клиент и задача успешно созданы',
+                'client' => $client->fresh()->loadCount('tasks'),
+                'task' => $task->fresh(),
+            ], 201);
+        });
     }
 
     /**
@@ -75,17 +104,37 @@ class BoardClientsController extends Controller
      */
     public function update(Request $request, string $uuid, int $clientId)
     {
-        $board = Board::where('uuid', $uuid)->firstOrFail();
-        $client = Client::where('board_id', $board->id)->findOrFail($clientId);
-        $validated = $request->validate($this->clientRules());
 
+        $board = Board::where('uuid', $uuid)->firstOrFail();
+
+        $client = Client::where('board_id', $board->id)
+            ->findOrFail($clientId);
+
+
+
+        $validated = $request->validate($this->clientRules());
+        // Отдельно обновляем этап и позицию.
+        if (array_key_exists('column_id', $validated)) {
+            $client->column_id = $validated['column_id'];
+            unset($validated['column_id']);
+        }
+
+        if (array_key_exists('position', $validated)) {
+            $client->position = $validated['position'];
+            unset($validated['position']);
+        }
+
+        // Остальные поля клиента.
         $client->fill($validated);
+
         $client->save();
+
+        $client->refresh();
 
         return response()->json([
             'success' => true,
             'message' => 'Клиент обновлён',
-            'client' => $client->fresh()->loadCount('tasks'),
+            'client' => $client->loadCount('tasks'),
         ]);
     }
 
@@ -133,6 +182,13 @@ class BoardClientsController extends Controller
     private function clientRules(): array
     {
         return [
+            'column_id' => [
+                'sometimes',
+                'required',
+                'integer'
+            ],
+            'position' => ['sometimes', 'integer', 'min:0'],
+
             'source' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:255'],
             'contact_person' => ['nullable', 'string', 'max:255'],

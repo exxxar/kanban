@@ -7,20 +7,34 @@ export default {
         this.loading = true
         this.error = null
 
+        const boardUuid = uuid || this.board?.uuid
+
+        if (!boardUuid) {
+            this.loading = false
+            throw new Error('Не указан UUID доски')
+        }
+
         const oldBoard = JSON.parse(JSON.stringify(this.board))
         const oldColumns = JSON.parse(JSON.stringify(this.columns))
+
         this.taskPagination = {}
 
         try {
-            const { data } = await axios.get(`/api/boards/${this.board.uuid}`)
+            const { data } = await axios.get(
+                `/api/boards/${boardUuid}/get`
+            )
 
             detectChanges(oldBoard, oldColumns, data, notifyChange)
 
+            // Полностью заменяем состояние свежими данными сервера.
             this.board = data
-            this.columns = data.columns
+            this.columns = data.columns || []
+
+            return data
         } catch (e) {
             this.error = 'Не удалось загрузить доску'
-            console.error(e)
+            console.error('Ошибка обновления доски:', e)
+            throw e
         } finally {
             this.loading = false
         }
