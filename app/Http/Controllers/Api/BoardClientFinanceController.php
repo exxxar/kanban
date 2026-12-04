@@ -14,24 +14,17 @@ class BoardClientFinanceController extends Controller
      */
     public function show(Request $request, string $uuid, int $client)
     {
-
-
-        // Получаем доску
         $board = $request->attributes->get('board');
 
         if (!$board) {
             $board = Board::where('uuid', $uuid)->firstOrFail();
         }
 
-        // Ищем клиента только среди задач этой доски
+        // Ищем клиента непосредственно в рамках доски.
         $clientModel = Client::query()
-            ->with('task')
+            ->where('board_id', $board->id)
             ->whereKey($client)
-            ->whereHas('task', function ($query) use ($board) {
-                $query->where('board_id', $board->id);
-            })
             ->firstOrFail();
-
 
         $cost = (float) ($clientModel->cost ?? 0);
         $clientPayment = (float) ($clientModel->client_payment_amount ?? 0);
@@ -47,10 +40,8 @@ class BoardClientFinanceController extends Controller
 
             'finance' => [
                 'cost' => $cost,
-
                 'client_payment_amount' => $clientPayment,
                 'company_payment_amount' => $companyPayment,
-
                 'payment_status' => $clientModel->payment_status,
                 'contract_status' => $clientModel->contract_status,
                 'act_status' => $clientModel->act_status,
