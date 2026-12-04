@@ -99,7 +99,7 @@ Route::prefix('boards')
         Route::get('{uuid}/clients', [BoardClientsController::class, 'index']);
         Route::post('{uuid}/clients', [BoardClientsController::class, 'store']);
         Route::put('{uuid}/clients/{clientId}', [BoardClientsController::class, 'update']);
-        Route::delete('{uuid}/clients/{clientId}', [BoardClientsController::class, 'destroy']);
+        Route::delete('{uuid}/clients/{taskId}', [BoardClientsController::class, 'destroy']);
 
         //    Route::get('{uuid}/clients/{clientId}/finance', [ClientFinanceController::class, 'index']);
         Route::post('{uuid}/clients/{clientId}/payments', [ClientFinanceController::class, 'storePayment']);

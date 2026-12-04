@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Board;
 use App\Models\Client;
+use App\Models\Task;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class BoardClientsController extends Controller
 {
@@ -93,10 +95,15 @@ class BoardClientsController extends Controller
      *
      * DELETE /api/boards/{uuid}/clients/{clientId}
      */
-    public function destroy(string $uuid, int $clientId)
+    public function destroy(string $uuid, int $taskId)
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
-        $client = Client::where('board_id', $board->id)->findOrFail($clientId);
+        // Должно быть: сначала ищем задачу
+        $task = Task::where('board_id', $board->id)
+            ->with('client')
+            ->findOrFail($taskId);
+
+        $client = $task->client;
 
         DB::transaction(function () use ($client) {
             Task::where('board_id', $client->board_id)
@@ -115,7 +122,7 @@ class BoardClientsController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Клиент удалён',
-            'client_id' => $clientId,
+            'client_id' => $client->id,
         ]);
     }
 
