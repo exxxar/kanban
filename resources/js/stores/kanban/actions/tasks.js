@@ -70,6 +70,46 @@ export default {
         })
     },
 
+    // Удаляет запись клиента. Обычные задачи с client_id остаются,
+    // на сервере их связь с клиентом очищается.
+    async deleteClient(clientId, legacyTaskId = null) {
+        const boardUuid = this.board?.uuid
+        if (!boardUuid) {
+            throw new Error('Не найден UUID доски для удаления клиента')
+        }
+
+        await apiRequest(
+            'delete',
+            `/api/boards/${boardUuid}/clients/${clientId}`
+        )
+
+        this.columns.forEach(col => {
+            const previousTasksCount = Array.isArray(col.tasks) ? col.tasks.length : 0
+
+            col.tasks = (col.tasks || []).filter(task => {
+                const isLegacyClientCard =
+                    [0, 2].includes(Number(task?.type)) || task?.kind === 'client'
+
+                const matchesLegacyClient =
+                    isLegacyClientCard &&
+                    Number(task?.client?.id || task?.client_id || task?.id) === Number(clientId)
+
+                return task.id !== legacyTaskId && !matchesLegacyClient
+            })
+
+            const removedTasks = previousTasksCount - col.tasks.length
+            if (removedTasks > 0 && col.tasks_count != null) {
+                col.tasks_count = Math.max(0, Number(col.tasks_count) - removedTasks)
+            }
+
+            if (Array.isArray(col.clients)) {
+                col.clients = col.clients.filter(client => Number(client.id) !== Number(clientId))
+            }
+        })
+
+        return true
+    },
+
     async duplicateTask(task) {
         const { data } = await apiRequest('post', `/api/tasks/${task.id}/duplicate`)
         const column = this.getColumnById(data.column_id)

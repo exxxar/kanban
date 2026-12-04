@@ -1,7 +1,7 @@
 <template>
     <div
         :data-card-id="task.id"
-        :draggable="!isClient"
+        draggable="true"
         @dragstart="$emit('dragstart', $event, task)"
         @dragover.prevent
         @drop.stop="$emit('drop', $event, task)"
@@ -116,7 +116,6 @@
 
                             <!-- Чат -->
                             <button
-                                v-if="!isClient"
                                 type="button"
                                 class="task-action-item"
                                 @click="performAction('chat')"
@@ -135,7 +134,6 @@
 
                             <!-- Дублирование -->
                             <button
-                                v-if="!isClient"
                                 type="button"
                                 class="task-action-item"
                                 @click="performAction('duplicate')"
@@ -232,7 +230,8 @@ export default {
 
     computed: {
         isClient() {
-            return this.task?.kind === 'client' || (Number(this.task?.type) === 0 && !!this.task?.client);
+            return this.task?.kind === 'client'
+                || ([0, 2].includes(Number(this.task?.type)) && !!this.task?.client);
         },
 
         cardComponent() {

@@ -99,14 +99,16 @@ Route::prefix('boards')
         Route::get('{uuid}/clients', [BoardClientsController::class, 'index']);
         Route::post('{uuid}/clients', [BoardClientsController::class, 'store']);
         Route::put('{uuid}/clients/{clientId}', [BoardClientsController::class, 'update']);
+        Route::delete('{uuid}/clients/{clientId}', [BoardClientsController::class, 'destroy']);
+
         //    Route::get('{uuid}/clients/{clientId}/finance', [ClientFinanceController::class, 'index']);
         Route::post('{uuid}/clients/{clientId}/payments', [ClientFinanceController::class, 'storePayment']);
         Route::post('{uuid}/clients/{clientId}/invoices', [ClientFinanceController::class, 'storeInvoice']);
 
-        Route::delete(
+    /*    Route::delete(
             '/{uuid}/clients/{clientId}',
             [KanbanController::class, 'deleteClient']
-        );
+        );*/
 
 
         // Источники лидов
@@ -386,6 +388,7 @@ Route::prefix('push')
 // Выпуск API-токена доступен только владельцу доски
 // или участнику с правом manage_settings.
 
+
 Route::post('/token', function (Request $request, \App\Services\BoardAccess $access) {
 
     $request->validate([
@@ -426,7 +429,8 @@ Route::post('/token', function (Request $request, \App\Services\BoardAccess $acc
         'token' => $plainToken,
     ]);
 
-})->middleware('auth:sanctum');
+})
+    ->middleware(['auth:sanctum', 'board.access']);
 
 
 // =====================================================

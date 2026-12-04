@@ -23,8 +23,6 @@ class BoardClientsController extends Controller
         $clients = Client::query()
             ->where('board_id', $board->id)
             ->withCount('tasks')
-            ->with('column:id,title')
-            ->orderBy('position')
             ->orderByDesc('created_at')
             ->paginate($perPage);
 
@@ -56,17 +54,15 @@ class BoardClientsController extends Controller
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
         $validated = $request->validate($this->clientRules());
-        abort_unless(\App\Models\Column::where('board_id', $board->id)->whereKey($validated['column_id'])->exists(), 422, 'Колонка не принадлежит этой доске');
 
         $client = new Client($validated);
         $client->board_id = $board->id;
-        $client->position = (int) ($validated['position'] ?? Client::where('column_id', $validated['column_id'] ?? null)->max('position') + 1);
         $client->save();
 
         return response()->json([
             'success' => true,
             'message' => 'Клиент создан',
-            'client' => $client->fresh()->load(['column:id,title'])->loadCount('tasks'),
+            'client' => $client->fresh()->loadCount('tasks'),
         ], 201);
     }
 
@@ -79,7 +75,6 @@ class BoardClientsController extends Controller
         $board = Board::where('uuid', $uuid)->firstOrFail();
         $client = Client::where('board_id', $board->id)->findOrFail($clientId);
         $validated = $request->validate($this->clientRules());
-        abort_unless(\App\Models\Column::where('board_id', $board->id)->whereKey($validated['column_id'])->exists(), 422, 'Колонка не принадлежит этой доске');
 
         $client->fill($validated);
         $client->save();
@@ -87,25 +82,46 @@ class BoardClientsController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Клиент обновлён',
-            'client' => $client->fresh()->load(['column:id,title'])->loadCount('tasks'),
+            'client' => $client->fresh()->loadCount('tasks'),
         ]);
     }
 
+    /**
+     * Удалить клиента с доски.
+     * Старые карточки type=0/2 удаляются вместе с клиентом,
+     * обычные задачи сохраняются, но отвязываются от клиента.
+     *
+     * DELETE /api/boards/{uuid}/clients/{clientId}
+     */
     public function destroy(string $uuid, int $clientId)
     {
         $board = Board::where('uuid', $uuid)->firstOrFail();
         $client = Client::where('board_id', $board->id)->findOrFail($clientId);
-        // Связанные задачи не удаляются: client_id обнуляется.
-        $client->tasks()->update(['client_id' => null]);
-        $client->delete();
-        return response()->json(['success' => true, 'message' => 'Клиент удалён']);
+
+        DB::transaction(function () use ($client) {
+            Task::where('board_id', $client->board_id)
+                ->where('client_id', $client->id)
+                ->whereIn('type', [0, 2])
+                ->delete();
+
+            // Не удаляем обычные задачи, только снимаем привязку к клиенту.
+            Task::where('board_id', $client->board_id)
+                ->where('client_id', $client->id)
+                ->update(['client_id' => null]);
+
+            $client->delete();
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Клиент удалён',
+            'client_id' => $clientId,
+        ]);
     }
 
     private function clientRules(): array
     {
         return [
-            'column_id' => ['required', 'integer', 'exists:columns,id'],
-            'position' => ['nullable', 'integer', 'min:0'],
             'source' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:255'],
             'contact_person' => ['nullable', 'string', 'max:255'],
